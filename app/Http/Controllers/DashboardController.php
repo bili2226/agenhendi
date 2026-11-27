@@ -4,82 +4,103 @@ namespace App\Http\Controllers;
 
 use App\Models\Barang;
 use App\Models\StockOut;
-use Illuminate\Http\Request;
-use Illuminate\View\View;
-use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
     public function index(Request $request)
     {
-        // Tentukan rentang waktu filter
-        $startDate = $request->input('start_date') 
-            ? Carbon::parse($request->input('start_date'))->startOfDay() 
-            : Carbon::now()->startOfMonth();
-            
-        $endDate = $request->input('end_date') 
-            ? Carbon::parse($request->input('end_date'))->endOfDay() 
-            : Carbon::now()->endOfDay();
-
-        // Data untuk peringatan stok (tidak terpengaruh waktu)
+        // ===== Peringatan stok (tidak terpengaruh waktu) =====
         $barangLowStock = Barang::active()->lowStock()->get();
-        $barangExpiringSoon = Barang::active()->expiringSoon()->get();
 
-        // Total data untuk overview
+        // Dipetakan ke array sederhana supaya partial stock-alerts tidak
+        // bergantung pada nama kolom tanggal kedaluwarsa.
+        $barangKedaluwarsa = Barang::active()->expiringSoon()->get()->map(function ($b) {
+            // SESUAIKAN: nama kolom tanggal kedaluwarsa di tabel barangs
+            $tgl = $b->tanggal_kedaluwarsa ?? $b->expired_at ?? null;
+
+            return [
+                'nama'      => $b->nama_barang,
+                'sisa_hari' => $tgl
+                    ? max(0, (int) now()->startOfDay()->diffInDays(Carbon::parse($tgl)->startOfDay(), false))
+                    : '-',
+            ];
+        });
+
+        // ===== Kartu ringkasan =====
         $totalBarang = Barang::active()->count();
-        $totalStok = Barang::active()->sum('stok');
-        
-        // Total penjualan sesuai filter
-        $totalPenjualan = StockOut::whereBetween('created_at', [$startDate, $endDate])
-                            ->sum('total_harga');
-        
-        // 1. Chart: Penjualan Harian (Line Chart)
-        $penjualanHarian = StockOut::select(
+        $totalStok   = Barang::active()->sum('stok');
+
+        $totalTransaksiPenjualan = StockOut::count();
+        // SESUAIKAN: model pembelian/stok masuk kamu (StockIn / Pembelian / dll)
+        $totalTransaksiPembelian = class_exists(\App\Models\StockIn::class)
+            ? \App\Models\StockIn::count()
+            : 0;
+
+        // ===== Grafik: penjualan 7 hari terakhir (hari kosong diisi 0) =====
+        $today     = Carbon::today();
+        $start     = $today->copy()->subDays(6);
+        $prevStart = $start->copy()->subDays(7);
+
+        $rows = StockOut::select(
                 DB::raw('DATE(created_at) as date'),
                 DB::raw('SUM(total_harga) as revenue')
             )
-            ->whereBetween('created_at', [$startDate, $endDate])
+            ->whereBetween('created_at', [$start->copy()->startOfDay(), $today->copy()->endOfDay()])
             ->groupBy('date')
-            ->orderBy('date')
-            ->get();
+            ->pluck('revenue', 'date');
 
-        // 2. Chart: Barang Terlaris (Bar Chart)
-        $barangTerlaris = StockOut::join('barangs', 'stock_outs.barang_id', '=', 'barangs.id')
-            ->select('barangs.nama_barang', DB::raw('SUM(stock_outs.jumlah_terjual) as total_terjual'))
-            ->whereBetween('stock_outs.created_at', [$startDate, $endDate])
-            ->groupBy('barangs.nama_barang')
-            ->orderByDesc('total_terjual')
-            ->limit(5)
-            ->get();
+        $penjualanHarian = collect(range(0, 6))->map(function ($i) use ($start, $rows) {
+            $d = $start->copy()->addDays($i)->toDateString();
 
-        // 3. Chart: Kategori Stok (Pie/Doughnut Chart) - kita ganti menggunakan satuan
-        $kategoriStok = Barang::active()
-            ->select('satuan as kategori', DB::raw('COUNT(*) as total'))
-            ->groupBy('satuan')
-            ->get();
+            return [
+                'date'    => $d,
+                'revenue' => (float) ($rows[$d] ?? 0),
+            ];
+        });
 
-        // Jika request via AJAX (fetch realtime / filter)
+        // Badge persen: 7 hari terakhir vs 7 hari sebelumnya
+        $totalMingguIni  = $penjualanHarian->sum('revenue');
+        $totalMingguLalu = StockOut::whereBetween('created_at', [
+                $prevStart->copy()->startOfDay(),
+                $start->copy()->subDay()->endOfDay(),
+            ])->sum('total_harga');
+
+        $persenPenjualan = $totalMingguLalu > 0
+            ? (($totalMingguIni - $totalMingguLalu) / $totalMingguLalu) * 100
+            : null;
+
+        // ===== Tabel transaksi penjualan terbaru =====
+        // Tiap baris stock_outs dianggap 1 transaksi.
+        $transaksiTerbaru = StockOut::latest()->take(5)->get()->map(fn ($t) => [
+            'no'     => $t->no_transaksi ?? 'TRX-' . $t->id,   // SESUAIKAN kalau ada kolom nomor transaksi
+            'waktu'  => $t->created_at->format('H:i'),
+            'kasir'  => $t->user->name ?? '-',                  // SESUAIKAN: relasi kasir di model StockOut
+            'item'   => $t->jumlah_terjual ?? 1,
+            'total'  => $t->total_harga ?? 0,
+            'status' => 'Selesai',
+        ]);
+
+        // ===== Auto-refresh grafik via fetch =====
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
-                'totalPenjualan' => $totalPenjualan,
                 'penjualanHarian' => $penjualanHarian,
-                'barangTerlaris' => $barangTerlaris,
-                'kategoriStok' => $kategoriStok,
+                'persenPenjualan' => $persenPenjualan,
             ]);
         }
 
         return view('dashboard', compact(
             'barangLowStock',
-            'barangExpiringSoon',
+            'barangKedaluwarsa',
             'totalBarang',
             'totalStok',
-            'totalPenjualan',
+            'totalTransaksiPenjualan',
+            'totalTransaksiPembelian',
             'penjualanHarian',
-            'barangTerlaris',
-            'kategoriStok',
-            'startDate',
-            'endDate'
+            'persenPenjualan',
+            'transaksiTerbaru'
         ));
     }
 }
