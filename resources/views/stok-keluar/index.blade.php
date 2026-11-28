@@ -1,8 +1,8 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="py-12">
-    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+<div>
+    <div>
         <!-- Header -->
         <div class="bg-gradient-to-r from-green-600 to-green-800 text-white p-8 rounded-lg shadow-lg mb-8">
             <h1 class="text-3xl font-bold"><x-icon name="cart" class="inline h-6 w-6 mr-2 text-white"/> Transaksi Penjualan</h1>

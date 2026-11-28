@@ -13,8 +13,8 @@
         ]],
         ['label' => 'Operasional', 'items' => [
             ['Transaksi Pembelian', 'cart', 'stok-masuk.index', 'stok-masuk.*', ['admin']],
-            ['Purchase Order', 'clipboard', 'purchase-order.index', 'purchase-order.*', ['admin']],
-            ['Lokasi Penyimpanan', 'store', 'lokasi.index', 'lokasi.*', ['admin']],
+            ['Konversi Barang', 'convert', 'konversi-barang.index', 'konversi-barang.*', ['admin']],
+            ['Status Stok', 'store', 'lokasi.index', 'lokasi.*', ['admin']],
             ['Restock Gudang ke Toko', 'truck', 'restock.index', 'restock.*', ['admin']],
             ['Transaksi Penjualan', 'cart', 'stok-keluar.index', 'stok-keluar.*', $both],
         ]],
@@ -23,7 +23,6 @@
             ['Riwayat Perubahan Stok', 'clock', 'riwayat-stok.index', 'riwayat-stok.*', ['admin']],
         ]],
         ['label' => 'Laporan', 'items' => [
-            ['Laporan Stok', 'chart', 'laporan.stok', 'laporan.stok', ['admin']],
             ['Laporan Penjualan', 'chart', 'laporan.penjualan', 'laporan.penjualan', $both],
             ['Laporan Kedaluwarsa', 'alert', 'laporan.kedaluwarsa', 'laporan.kedaluwarsa', ['admin']],
         ]],
@@ -34,7 +33,7 @@
        :class="sidebar ? 'translate-x-0' : '-translate-x-full'">
 
     {{-- Brand --}}
-    <div class="flex items-center gap-3 px-4 h-16 border-b border-slate-100 shrink-0">
+    <div class="flex items-center gap-3 px-4 h-20 border-b border-slate-100 shrink-0">
         <img src="{{ asset('images/logo.png') }}" alt="Logo" class="h-9 w-auto object-contain">
         <div class="leading-tight">
             <p class="text-sm font-bold text-slate-900">Agen Hendi</p>

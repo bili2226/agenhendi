@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Barang;
 use App\Models\Supplier;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class BarangController extends Controller
 {
@@ -12,25 +13,47 @@ class BarangController extends Controller
      * Display a listing of the barang.
      */
     public function index(Request $request)
-{
-    $search = $request->search;
+    {
+        $search = $request->search;
+        $kategori = $request->kategori;
+        $hasKodeBarang = Schema::hasColumn('barangs', 'kode_barang');
+        $hasKategori = Schema::hasColumn('barangs', 'kategori');
 
-    $data = Barang::with([
-            'suppliers',
-            'stockIns' => function ($query) {
-                $query->orderBy('tanggal_kedaluwarsa', 'asc')
-                      ->orderBy('created_at', 'asc');
-            }
-        ])
-        ->when($search, function ($query, $search) {
-            $query->where('nama_barang', 'like', '%' . $search . '%');
-        })
-        ->latest()
-        ->paginate(10)
-        ->withQueryString();
+        $data = Barang::with([
+                'suppliers',
+                'stockIns' => function ($query) {
+                    $query->orderBy('tanggal_kedaluwarsa', 'asc')
+                          ->orderBy('created_at', 'asc');
+                }
+            ])
+            ->when($search, function ($query, $search) use ($hasKodeBarang) {
+                $query->where(function ($q) use ($search, $hasKodeBarang) {
+                    $q->where('nama_barang', 'like', '%' . $search . '%');
+                    if ($hasKodeBarang) {
+                        $q->orWhere('kode_barang', 'like', '%' . $search . '%');
+                    }
+                });
+            })
+            ->when($hasKategori && $kategori, function ($query) use ($kategori) {
+                $query->where('kategori', $kategori);
+            })
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
 
-    return view('barang.index', compact('data'));
-}
+        $kategoris = $hasKategori
+            ? Barang::whereNotNull('kategori')
+                ->where('kategori', '!=', '')
+                ->distinct()
+                ->orderBy('kategori')
+                ->pluck('kategori')
+            : collect();
+
+        $nextNumber = (Barang::max('id') ?? 0) + 1;
+        $nextKode = 'BRG-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+
+        return view('barang.index', compact('data', 'kategoris', 'nextKode'));
+    }
 
     /**
      * Show the form for creating a new barang.
@@ -47,29 +70,33 @@ class BarangController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'supplier_ids' => 'required|array',
+            'supplier_ids' => 'nullable|array',
             'supplier_ids.*' => 'exists:suppliers,id',
+            'kode_barang' => 'nullable|string|max:50',
             'nama_barang' => 'required|string|max:255',
-            'stok' => 'required|integer|min:1',
-            'satuan' => 'required|string|max:50',
+            'kategori' => 'nullable|string|max:100',
+            'stok' => 'nullable|integer|min:0',
+            'satuan' => 'nullable|string|max:50',
             'stok_minimum' => 'required|integer|min:0',
+            'harga_beli' => 'nullable|numeric|min:0',
             'harga_jual' => 'required|numeric|min:0',
         ], [
-            'stok.required' => 'Stok wajib diisi.',
-            'stok.integer' => 'Stok harus berupa angka.',
-            'stok.min' => 'Stok minimal 1.',
-        
-            'satuan.required' => 'Satuan wajib dipilih.',
+            'nama_barang.required' => 'Nama barang wajib diisi.',
+            'stok_minimum.required' => 'Stok minimum wajib diisi.',
+            'harga_jual.required' => 'Harga jual wajib diisi.',
         ]);
-        
+
+        $validated['stok'] = $validated['stok'] ?? 0;
+        $validated['satuan'] = $validated['satuan'] ?? 'pcs';
+        $validated['harga_beli'] = $validated['harga_beli'] ?? 0;
         $validated['row_status'] = 1;
 
         $barang = Barang::create($validated);
-        
-        if (isset($validated['supplier_ids'])) {
+
+        if (!empty($validated['supplier_ids'])) {
             $barang->suppliers()->sync($validated['supplier_ids']);
         }
-        
+
         return redirect()->route('barang.index')->with('success', 'Barang berhasil ditambahkan');
     }
 

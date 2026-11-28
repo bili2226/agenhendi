@@ -1,13 +1,13 @@
 @php $user = Auth::user(); @endphp
 
-<header class="sticky top-0 z-20 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-5 lg:px-8">
+<header class="sticky top-0 z-20 h-20 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-6">
     <div class="flex items-center gap-3">
         <button @click="sidebar = true" class="lg:hidden text-slate-500" aria-label="Buka menu">
             <x-icon name="menu" class="w-6 h-6" />
         </button>
-        <div class="leading-tight">
-            <p class="text-sm font-semibold text-slate-900">Sistem Manajemen Persediaan</p>
-            <p class="text-[11px] text-slate-400">{{ now()->locale('id')->translatedFormat('l, d F Y') }}</p>
+        <div class="leading-snug">
+            <p class="text-base font-semibold text-slate-900">Sistem Manajemen Persediaan</p>
+            <p class="text-xs text-slate-400">{{ now()->locale('id')->translatedFormat('l, d F Y') }}</p>
         </div>
     </div>
 

@@ -7,10 +7,22 @@ use Illuminate\Http\Request;
 
 class SupplierController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        // $suppliers = Supplier::withTrashed()->get();
-        $suppliers = Supplier::withTrashed()->where('row_status', 1)->get();
+        $search = $request->search;
+
+        $suppliers = Supplier::withTrashed()
+            ->where('row_status', 1)
+            ->when($search, function ($query, $search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('nama_supplier', 'like', '%' . $search . '%')
+                      ->orWhere('alamat', 'like', '%' . $search . '%')
+                      ->orWhere('no_hp', 'like', '%' . $search . '%');
+                });
+            })
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
 
         return view('pemasok.index', compact('suppliers'));
     }

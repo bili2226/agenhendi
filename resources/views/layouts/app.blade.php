@@ -19,8 +19,8 @@
         <div class="flex-1 min-w-0 flex flex-col">
             @include('layouts.topbar')
 
-            <main class="flex-1 p-5 lg:p-8">
-                <div class="max-w-6xl mx-auto">
+            <main class="flex-1 p-4 lg:p-6">
+                <div class="w-full">
                     <x-alert-success />
                     <x-alert-error />
                     @yield('content')

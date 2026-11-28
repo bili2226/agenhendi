@@ -7,6 +7,8 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\StockInController;
 use App\Http\Controllers\StockOutController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\KonversiBarangController;
+use App\Http\Controllers\UserController;
 
 Route::get('/', function () {
     return redirect()->route('login');
@@ -23,8 +25,18 @@ Route::middleware(['auth'])->group(function () {
     // ✅ Pemasok/Supplier
     Route::resource('/pemasok', SupplierController::class);
 
+    // ✅ Manajemen Pengguna
+    Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+    Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
+
     // ✅ Stok Masuk
     Route::resource('/stok-masuk', StockInController::class);
+
+    // ✅ Konversi Barang
+    Route::get('/konversi-barang', [KonversiBarangController::class, 'index'])->name('konversi-barang.index');
+    Route::post('/konversi-barang', [KonversiBarangController::class, 'store'])->name('konversi-barang.store');
 
     // ✅ Stok Keluar (Penjualan) - Hanya Kasir
     Route::middleware(['role:kasir'])->group(function () {
