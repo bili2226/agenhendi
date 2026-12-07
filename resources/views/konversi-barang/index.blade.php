@@ -13,20 +13,28 @@
         'id' => $b->id,
         'kode' => $b->kode_barang ?? 'BRG-'.str_pad($b->id, 3, '0', STR_PAD_LEFT),
         'nama' => $b->nama_barang,
+        'satuan' => ucfirst(strtolower($b->satuan ?? 'Pcs')),
         'stok' => (int) ($b->stok ?? 0),
         'harga_beli' => (float) ($b->harga_beli ?? 100000),
     ])->values()) }},
     barangId: '{{ $firstBarangId }}',
     jumlahAsal: {{ (int) old('jumlah_asal', 1) }},
-    satuanAsal: '{{ old('satuan_asal', 'Dus') }}',
+    satuanAsal: '{{ old('satuan_asal', ucfirst(strtolower($firstBarang?->satuan ?? 'Dus'))) }}',
     isiPerKemasan: {{ (int) old('isi_per_kemasan', 40) }},
     satuanHasil: '{{ old('satuan_hasil', 'Pcs') }}',
     marginPersen: {{ (float) old('margin_persen', 20) }},
     hargaFinal: {{ (int) old('harga_final', 3000) }},
+    createNewTarget: false,
+    showConfirmNewModal: false,
     showDetailModal: false,
     selectedItem: null,
     get currentBarang() {
-        return this.barangs.find(b => String(b.id) === String(this.barangId)) || { nama: '-', stok: 0, harga_beli: 100000 };
+        return this.barangs.find(b => String(b.id) === String(this.barangId)) || { nama: '-', satuan: 'Pcs', stok: 0, harga_beli: 100000 };
+    },
+    get targetBarangMatch() {
+        const nama = (this.currentBarang.nama || '').toLowerCase();
+        const targetSatuan = (this.satuanHasil || '').toLowerCase();
+        return this.barangs.find(b => b.nama.toLowerCase() === nama && b.satuan.toLowerCase() === targetSatuan) || null;
     },
     get totalHasil() {
         return (Number(this.jumlahAsal) || 0) * (Number(this.isiPerKemasan) || 0);
@@ -41,13 +49,31 @@
     get hargaRekomendasi() {
         return Math.round(this.modalPerSatuan * (1 + ((Number(this.marginPersen) || 0) / 100)));
     },
+    onBarangChange() {
+        this.satuanAsal = this.currentBarang.satuan || 'Pcs';
+        this.syncHargaFinal();
+    },
     syncHargaFinal() {
         this.hargaFinal = this.hargaRekomendasi;
+    },
+    submitKonversi(formEl) {
+        if (!this.targetBarangMatch && !this.createNewTarget) {
+            this.showConfirmNewModal = true;
+            return;
+        }
+        formEl.submit();
+    },
+    confirmAndSubmit() {
+        this.createNewTarget = true;
+        this.showConfirmNewModal = false;
+        this.$nextTick(() => {
+            this.$refs.konversiForm.submit();
+        });
     },
     formatRupiah(val) {
         return new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
     }
-}" x-init="syncHargaFinal()">
+}" x-init="onBarangChange()">
 
     {{-- Header --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
@@ -62,8 +88,12 @@
     </div>
 
     {{-- Top Form (Left Form + Right Price Recommendation) --}}
-    <form action="{{ route('konversi-barang.store') }}" method="POST">
+    <form x-ref="konversiForm"
+          action="{{ route('konversi-barang.store') }}"
+          method="POST"
+          @submit.prevent="submitKonversi($el)">
         @csrf
+        <input type="hidden" name="create_new_target" :value="createNewTarget ? 1 : 0">
 
         <div class="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-6 mb-6 items-start">
             {{-- Left Card: Form Konversi Barang --}}
@@ -79,12 +109,12 @@
                         <select id="barang_id"
                                 name="barang_id"
                                 x-model="barangId"
-                                @change="syncHargaFinal()"
+                                @change="onBarangChange()"
                                 required
                                 class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
                             @forelse ($barangs as $barang)
                                 <option value="{{ $barang->id }}">
-                                    {{ $barang->kode_barang ?? 'BRG-' . str_pad($barang->id, 3, '0', STR_PAD_LEFT) }} · {{ $barang->nama_barang }}
+                                    {{ $barang->kode_barang ?? 'BRG-' . str_pad($barang->id, 3, '0', STR_PAD_LEFT) }} · {{ $barang->nama_barang }} ({{ ucfirst(strtolower($barang->satuan ?? 'Pcs')) }})
                                 </option>
                             @empty
                                 <option value="">Belum ada barang</option>
@@ -105,15 +135,13 @@
 
                     <div>
                         <label for="satuan_asal" class="block text-xs font-medium text-slate-500 mb-1.5">Satuan Asal</label>
-                        <select id="satuan_asal"
-                                name="satuan_asal"
-                                x-model="satuanAsal"
-                                required
-                                class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
-                            @foreach (['Dus', 'Karton', 'Karung', 'Pak', 'Kotak'] as $sat)
-                                <option value="{{ $sat }}">{{ $sat }}</option>
-                            @endforeach
-                        </select>
+                        <input type="text"
+                               id="satuan_asal"
+                               name="satuan_asal"
+                               x-model="satuanAsal"
+                               readonly
+                               required
+                               class="w-full px-3.5 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-not-allowed">
                     </div>
 
                     <div>
@@ -135,7 +163,7 @@
                                 x-model="satuanHasil"
                                 required
                                 class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
-                            @foreach (['Pcs', 'Bungkus', 'Botol', 'Kg', 'Liter', 'Gram'] as $sat)
+                            @foreach ($satuans as $sat)
                                 <option value="{{ $sat }}">{{ $sat }}</option>
                             @endforeach
                         </select>
@@ -159,7 +187,19 @@
 
                 <div class="mt-4 rounded-xl bg-slate-50 border border-slate-200/70 px-4 py-3 text-xs text-slate-600">
                     Stok tersedia: <span class="font-bold text-slate-900" x-text="currentBarang.stok + ' ' + satuanAsal"></span>.
-                    Setelah diproses, stok asal berkurang dan stok <span x-text="satuanHasil"></span> bertambah <span x-text="totalHasil"></span>.
+                    Setelah diproses, stok asal berkurang <span class="font-semibold" x-text="jumlahAsal + ' ' + satuanAsal"></span>.
+                </div>
+
+                {{-- Status Ketersediaan Barang + Satuan Hasil di Data Barang --}}
+                <div x-show="targetBarangMatch" class="mt-3 rounded-xl bg-emerald-50 border border-emerald-200/80 px-4 py-3 text-xs text-emerald-800">
+                    Ditemukan di Data Barang:
+                    <span class="font-bold" x-text="(targetBarangMatch?.kode ?? '') + ' · ' + (targetBarangMatch?.nama ?? '') + ' (' + (targetBarangMatch?.satuan ?? '') + ')'"></span>.
+                    Stok akan otomatis bertambah <span class="font-bold" x-text="totalHasil + ' ' + satuanHasil"></span>.
+                </div>
+
+                <div x-show="!targetBarangMatch" class="mt-3 rounded-xl bg-amber-50 border border-amber-200/80 px-4 py-3 text-xs text-amber-800">
+                    Barang <span class="font-bold" x-text="currentBarang.nama"></span> dengan satuan <span class="font-bold" x-text="satuanHasil"></span> tidak ada di Data Barang.
+                    Saat disimpan, sistem akan menanyakan apakah ingin menambahkan data barang baru.
                 </div>
             </div>
 
@@ -385,6 +425,44 @@
                             class="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition">
                         Tutup
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- Modal Konfirmasi Tambah Data Barang Baru --}}
+    <div x-show="showConfirmNewModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" x-transition>
+        <div class="flex items-center justify-center min-h-screen px-4 py-6">
+            <div class="fixed inset-0 bg-slate-900/50 transition-opacity" aria-hidden="true" @click="showConfirmNewModal = false"></div>
+
+            <div class="relative z-10 w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/80 overflow-hidden">
+                <div class="p-6">
+                    <div class="flex items-start gap-3">
+                        <div class="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                            <x-icon name="alert" class="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">Barang dengan Satuan Ini Belum Ada</h3>
+                            <p class="text-sm text-slate-600 mt-2 leading-relaxed">
+                                Barang <span class="font-semibold text-slate-900" x-text="currentBarang.nama"></span> dengan satuan
+                                <span class="font-semibold text-slate-900" x-text="satuanHasil"></span> tidak ada di Data Barang.
+                                Apakah ingin menambahkan data baru?
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-3 mt-6">
+                        <button type="button"
+                                @click="showConfirmNewModal = false"
+                                class="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition">
+                            Batal
+                        </button>
+                        <button type="button"
+                                @click="confirmAndSubmit()"
+                                class="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm shadow-blue-600/20 transition">
+                            Ya, Tambah Data Baru
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

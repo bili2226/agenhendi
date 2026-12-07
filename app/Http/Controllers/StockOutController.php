@@ -15,25 +15,62 @@ class StockOutController extends Controller
     /**
      * Display a listing of stock out (penjualan).
      */
-    public function index()
+    public function index(Request $request)
     {
+        // Batalkan otomatis transaksi pending yang lebih dari 2 jam tanpa pembayaran
+        StockOut::where('status_pembayaran', 'pending')
+            ->where('created_at', '<=', now()->subHours(2))
+            ->update(['status_pembayaran' => 'dibatalkan']);
+
+        $search = $request->search;
+        $tanggal = $request->tanggal;
+        $metode = $request->metode;
+
         $query = StockOut::select(
             'invoice_number',
             DB::raw('MAX(created_at) as created_at'),
             DB::raw('SUM(total_harga) as grand_total'),
             DB::raw('MAX(user_id) as user_id'),
-            DB::raw('MAX(status_pembayaran) as status_pembayaran')
+            DB::raw('MAX(pelanggan) as pelanggan'),
+            DB::raw('MAX(metode_pembayaran) as metode_pembayaran'),
+            DB::raw('MAX(status_pembayaran) as status_pembayaran'),
+            DB::raw('MAX(payment_token) as payment_token')
         )
         ->whereNotNull('invoice_number')
+        ->when($search, function ($q, $search) {
+            $q->where(function ($sub) use ($search) {
+                $sub->where('invoice_number', 'like', '%' . $search . '%')
+                    ->orWhere('pelanggan', 'like', '%' . $search . '%');
+            });
+        })
+        ->when($tanggal, function ($q, $tanggal) {
+            $q->whereDate('created_at', $tanggal);
+        })
+        ->when($metode, function ($q, $metode) {
+            $q->where('metode_pembayaran', $metode);
+        })
         ->with('user')
         ->groupBy('invoice_number')
         ->orderByDesc('created_at');
 
-        $totalAll = StockOut::whereNotNull('invoice_number')->sum('total_harga');
+        $stockOuts = $query->paginate(10)->withQueryString();
 
-        $stockOuts = $query->paginate(15);
-        
-        return view('stok-keluar.index', compact('stockOuts', 'totalAll'));
+        // Detail items per invoice untuk modal Detail
+        $invoices = $stockOuts->pluck('invoice_number')->all();
+        $invoiceItems = StockOut::whereIn('invoice_number', $invoices)
+            ->get()
+            ->groupBy('invoice_number');
+
+        $barangs = Barang::active()
+            ->where('stok', '>', 0)
+            ->with(['stockIns' => function ($q) {
+                $q->where('sisa', '>', 0)
+                  ->orderByRaw('ISNULL(tanggal_kedaluwarsa), tanggal_kedaluwarsa ASC, created_at ASC');
+            }])
+            ->orderBy('nama_barang')
+            ->get();
+
+        return view('stok-keluar.index', compact('stockOuts', 'invoiceItems', 'barangs'));
     }
 
     /**
@@ -60,20 +97,29 @@ class StockOutController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
+            'pelanggan' => 'nullable|string|max:255',
+            'metode_pembayaran' => 'required|in:Tunai,Non Tunai',
             'items' => 'required|array|min:1',
             'items.*.barang_id' => 'required|exists:barangs,id',
             'items.*.jumlah_terjual' => 'required|integer|min:1',
+            'items.*.diskon' => 'nullable|numeric|min:0',
         ]);
 
-        $invoiceNumber = 'INV-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+        $todayCount = StockOut::whereDate('created_at', today())->distinct('invoice_number')->count('invoice_number') + 1;
+        $invoiceNumber = 'TRX-' . now()->format('ymd') . '-' . str_pad($todayCount, 3, '0', STR_PAD_LEFT);
+        $pelanggan = trim($validated['pelanggan'] ?? '') ?: 'Pelanggan Umum';
+        $metode = $validated['metode_pembayaran'];
+        $isTunai = $metode === 'Tunai';
 
         try {
-            DB::transaction(function () use ($validated, $invoiceNumber, &$snapToken) {
+            $snapToken = null;
+
+            DB::transaction(function () use ($validated, $invoiceNumber, $pelanggan, $metode, $isTunai, &$snapToken) {
                 $grandTotal = 0;
                 $itemsDetails = [];
 
                 foreach ($validated['items'] as $item) {
-                    $barang = Barang::with(['suppliers' => function($q) {
+                    $barang = Barang::with(['suppliers' => function ($q) {
                         $q->withTrashed();
                     }])->findOrFail($item['barang_id']);
 
@@ -81,56 +127,100 @@ class StockOutController extends Controller
                         throw new \Exception("Stok {$barang->nama_barang} tidak cukup. Stok tersedia: " . $barang->stok);
                     }
 
-                    $supplierName = $barang->suppliers->count() > 0 ? $barang->suppliers->pluck('nama_supplier')->join(', ') : 'Supplier Tidak Ditemukan';
-                    $totalHarga = $barang->harga_jual * $item['jumlah_terjual'];
+                    $supplierName = $barang->suppliers->count() > 0
+                        ? $barang->suppliers->pluck('nama_supplier')->join(', ')
+                        : 'Supplier Umum';
+
+                    $diskon = (float) ($item['diskon'] ?? 0);
+                    $grossItem = (float) $barang->harga_jual * $item['jumlah_terjual'];
+                    $totalHarga = max(0, $grossItem - $diskon);
                     $grandTotal += $totalHarga;
 
                     StockOut::create([
                         'invoice_number' => $invoiceNumber,
+                        'pelanggan' => $pelanggan,
                         'barang_id' => $item['barang_id'],
                         'jumlah_terjual' => $item['jumlah_terjual'],
+                        'satuan' => $barang->satuan ?? 'Pcs',
                         'product_name_snapshot' => $barang->nama_barang,
                         'supplier_name_snapshot' => $supplierName,
                         'price_snapshot' => $totalHarga,
+                        'diskon' => $diskon,
                         'total_harga' => $totalHarga,
-                        'status_pembayaran' => 'pending', // ⬅️ SET PENDING
+                        'status_pembayaran' => $isTunai ? 'lunas' : 'pending',
+                        'metode_pembayaran' => $metode,
                         'user_id' => Auth::id(),
                     ]);
 
-                    $itemsDetails[] = [
-                        'id' => $barang->id,
-                        'price' => $barang->harga_jual,
-                        'quantity' => $item['jumlah_terjual'],
-                        'name' => $barang->nama_barang,
-                    ];
+                    if ($isTunai) {
+                        $barang->decrement('stok', $item['jumlah_terjual']);
+                        $need = $item['jumlah_terjual'];
+                        $stockIns = StockIn::where('barang_id', $barang->id)
+                            ->where('sisa', '>', 0)
+                            ->orderByRaw('ISNULL(tanggal_kedaluwarsa), tanggal_kedaluwarsa ASC, created_at ASC')
+                            ->get();
+                        foreach ($stockIns as $si) {
+                            if ($need <= 0) break;
+                            $take = min($si->sisa, $need);
+                            $si->decrement('sisa', $take);
+                            $need -= $take;
+                        }
+                    } else {
+                        $itemsDetails[] = [
+                            'id' => (string) $barang->id,
+                            'price' => (int) max(1, round($totalHarga / $item['jumlah_terjual'])),
+                            'quantity' => (int) $item['jumlah_terjual'],
+                            'name' => Str::limit($barang->nama_barang, 50),
+                        ];
+                    }
                 }
 
-                // Konfigurasi Midtrans
-                \Midtrans\Config::$serverKey = config('services.midtrans.server_key');
-                \Midtrans\Config::$isProduction = false;
-                \Midtrans\Config::$isSanitized = true;
-                \Midtrans\Config::$is3ds = true;
+                if (!$isTunai) {
+                    $serverKey = config('services.midtrans.server_key');
+                    if (empty($serverKey)) {
+                        throw new \Exception('MIDTRANS_SERVER_KEY belum dikonfigurasi di file .env.');
+                    }
 
-                $params = [
-                    'transaction_details' => [
-                        'order_id' => $invoiceNumber,
-                        'gross_amount' => $grandTotal,
-                    ],
-                    'item_details' => $itemsDetails,
-                    'customer_details' => [
-                        'first_name' => Auth::user()->name,
-                        'email' => Auth::user()->email,
-                    ]
-                ];
+                    \Midtrans\Config::$serverKey = $serverKey;
+                    \Midtrans\Config::$isProduction = false;
+                    \Midtrans\Config::$isSanitized = true;
+                    \Midtrans\Config::$is3ds = true;
 
-                $snapToken = \Midtrans\Snap::getSnapToken($params);
+                    $params = [
+                        'transaction_details' => [
+                            'order_id' => $invoiceNumber,
+                            'gross_amount' => (int) $grandTotal,
+                        ],
+                        'item_details' => $itemsDetails,
+                        'customer_details' => [
+                            'first_name' => $pelanggan,
+                            'email' => Auth::user()->email,
+                        ],
+                    ];
 
-                // Update payment token for all items in this invoice
-                StockOut::where('invoice_number', $invoiceNumber)->update(['payment_token' => $snapToken]);
+                    $snapToken = \Midtrans\Snap::getSnapToken($params);
+                    StockOut::where('invoice_number', $invoiceNumber)->update(['payment_token' => $snapToken]);
+                }
             });
 
-            return redirect()->route('stok-keluar.show', $invoiceNumber)->with('success', 'Transaksi berhasil dibuat. Silakan selesaikan pembayaran.');
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'invoice_number' => $invoiceNumber,
+                    'snap_token' => $snapToken,
+                    'redirect_url' => route('stok-keluar.show', $invoiceNumber),
+                ]);
+            }
+
+            if ($isTunai) {
+                return redirect()->route('stok-keluar.index')->with('success', "Transaksi Tunai {$invoiceNumber} berhasil disimpan.");
+            }
+
+            return redirect()->route('stok-keluar.show', $invoiceNumber)->with('success', 'Transaksi Non Tunai dibuat. Silakan selesaikan pembayaran melalui Midtrans.');
         } catch (\Exception $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
             return redirect()->back()->withErrors(['message' => $e->getMessage()])->withInput();
         }
     }
@@ -216,5 +306,18 @@ class StockOutController extends Controller
         });
 
         return redirect()->route('stok-keluar.index')->with('success', 'Transaksi penjualan berhasil dibatalkan (restock otomatis)');
+    }
+
+    public function cancel($invoice)
+    {
+        $updated = StockOut::where('invoice_number', $invoice)
+            ->where('status_pembayaran', 'pending')
+            ->update(['status_pembayaran' => 'dibatalkan']);
+
+        if (!$updated) {
+            return redirect()->route('stok-keluar.index')->withErrors(['message' => 'Transaksi tidak ditemukan atau sudah diproses.']);
+        }
+
+        return redirect()->route('stok-keluar.index')->with('success', "Transaksi {$invoice} berhasil dibatalkan.");
     }
 }

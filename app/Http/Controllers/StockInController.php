@@ -52,7 +52,14 @@ class StockInController extends Controller
         $todayCount = StockIn::whereDate('created_at', today())->count() + 1;
         $nextInvoice = 'PB-' . now()->format('ymd') . '-' . str_pad($todayCount, 3, '0', STR_PAD_LEFT);
 
-        return view('stok-masuk.index', compact('stockIns', 'suppliers', 'barangs', 'nextInvoice'));
+        $nextBatchNum = (StockIn::max('id') ?? 0) + 1;
+        $nextBatch = 'BT-' . str_pad($nextBatchNum, 3, '0', STR_PAD_LEFT);
+
+        $defaultSatuans = collect(['Pcs', 'Dus', 'Karton', 'Pak', 'Botol', 'Kotak', 'Kg', 'Karung', 'Bungkus', 'Liter']);
+        $dbSatuans = $barangs->pluck('satuan')->filter()->map(fn ($s) => ucfirst(strtolower($s)));
+        $satuans = $defaultSatuans->merge($dbSatuans)->unique(fn ($s) => strtolower($s))->values();
+
+        return view('stok-masuk.index', compact('stockIns', 'suppliers', 'barangs', 'nextInvoice', 'nextBatch', 'nextBatchNum', 'satuans'));
     }
 
     /**
@@ -76,10 +83,15 @@ class StockInController extends Controller
     {
         if ($request->has('items')) {
             $validated = $request->validate([
+                'supplier_id' => 'nullable|exists:suppliers,id',
+                'metode_pembayaran' => 'nullable|string|max:50',
+                'status_pembayaran' => 'nullable|in:Lunas,Belum Lunas',
                 'items' => 'required|array|min:1',
                 'items.*.barang_id' => 'required|exists:barangs,id',
-                'items.*.supplier_id' => 'required|exists:suppliers,id',
+                'items.*.supplier_id' => 'nullable|exists:suppliers,id',
                 'items.*.jumlah_masuk' => 'required|integer|min:1',
+                'items.*.satuan' => 'nullable|string|max:50',
+                'items.*.harga_satuan' => 'nullable|numeric|min:0',
                 'items.*.keterangan' => 'nullable|string|max:500',
                 'items.*.tanggal_kedaluwarsa' => 'nullable|date',
                 'items.*.nomor_lot' => 'nullable|string|max:100',
@@ -87,33 +99,40 @@ class StockInController extends Controller
 
             $todayCount = StockIn::whereDate('created_at', today())->count() + 1;
             $invoiceNumber = 'PB-' . now()->format('ymd') . '-' . str_pad($todayCount, 3, '0', STR_PAD_LEFT);
+            $metode = $validated['metode_pembayaran'] ?? 'Tunai';
+            $status = $validated['status_pembayaran'] ?? ($metode === 'Tempo' ? 'Belum Lunas' : 'Lunas');
 
             try {
-                DB::transaction(function () use ($validated, $invoiceNumber) {
-                    foreach ($validated['items'] as $item) {
+                DB::transaction(function () use ($validated, $invoiceNumber, $metode, $status) {
+                    foreach ($validated['items'] as $idx => $item) {
                         $barang = Barang::findOrFail($item['barang_id']);
                         $barang->increment('stok', $item['jumlah_masuk']);
+
+                        $hargaSatuan = isset($item['harga_satuan']) ? (float) $item['harga_satuan'] : (float) ($barang->harga_beli ?? 0);
+                        $satuan = $item['satuan'] ?? $barang->satuan ?? 'Pcs';
+                        $supplierId = $item['supplier_id'] ?? $validated['supplier_id'];
+                        $batch = $item['nomor_lot'] ?? ('BT-' . str_pad((StockIn::max('id') ?? 0) + 1, 3, '0', STR_PAD_LEFT));
 
                         StockIn::create([
                             'invoice_number' => $invoiceNumber,
                             'barang_id' => $item['barang_id'],
-                            'supplier_id' => $item['supplier_id'],
+                            'supplier_id' => $supplierId,
                             'jumlah_masuk' => $item['jumlah_masuk'],
-                            'satuan' => $barang->satuan ?? 'pcs',
-                            'harga_satuan' => $barang->harga_beli ?? 0,
-                            'subtotal' => ($barang->harga_beli ?? 0) * $item['jumlah_masuk'],
-                            'status_pembayaran' => 'Lunas',
-                            'metode_pembayaran' => 'Transfer Bank',
+                            'satuan' => $satuan,
+                            'harga_satuan' => $hargaSatuan,
+                            'subtotal' => $hargaSatuan * $item['jumlah_masuk'],
+                            'status_pembayaran' => $status,
+                            'metode_pembayaran' => $metode,
                             'sisa' => $item['jumlah_masuk'],
                             'tanggal_kedaluwarsa' => $item['tanggal_kedaluwarsa'] ?? null,
-                            'nomor_lot' => $item['nomor_lot'] ?? null,
+                            'nomor_lot' => $batch,
                             'keterangan' => $item['keterangan'] ?? null,
                             'user_id' => Auth::id(),
                         ]);
                     }
                 });
 
-                return redirect()->route('stok-masuk.index')->with('success', 'Transaksi Pembelian berhasil disimpan (No. Nota: ' . $invoiceNumber . ')');
+                return redirect()->route('stok-masuk.index')->with('success', 'Transaksi Pembelian berhasil disimpan (No. Transaksi: ' . $invoiceNumber . ')');
             } catch (\Exception $e) {
                 return redirect()->back()->withErrors(['message' => $e->getMessage()])->withInput();
             }

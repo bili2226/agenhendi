@@ -13,13 +13,18 @@ class StockOut extends Model
 
     protected $fillable = [
         'invoice_number',
+        'pelanggan',
         'barang_id',
         'jumlah_terjual',
+        'satuan',
         'product_name_snapshot',
         'supplier_name_snapshot',
         'price_snapshot',
+        'diskon',
         'total_harga',
         'status_pembayaran',
+        'payment_token',
+        'metode_pembayaran',
         'user_id',
     ];
 

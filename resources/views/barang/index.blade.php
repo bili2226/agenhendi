@@ -52,11 +52,12 @@
 
         {{-- Horizontally Scrollable Table --}}
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[920px] text-left border-collapse">
+            <table class="w-full min-w-[1000px] text-left border-collapse">
                 <thead>
                     <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         <th class="px-5 py-3.5 whitespace-nowrap">Kode</th>
                         <th class="px-5 py-3.5 whitespace-nowrap">Nama Barang</th>
+                        <th class="px-5 py-3.5 whitespace-nowrap">Satuan</th>
                         <th class="px-5 py-3.5 whitespace-nowrap">Kategori</th>
                         <th class="px-5 py-3.5 whitespace-nowrap">Harga Beli</th>
                         <th class="px-5 py-3.5 whitespace-nowrap">Harga Jual</th>
@@ -85,6 +86,11 @@
                             </td>
                             <td class="px-5 py-4 whitespace-nowrap font-semibold text-slate-900">
                                 {{ $item->nama_barang }}
+                            </td>
+                            <td class="px-5 py-4 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">
+                                    {{ $item->satuan ?? '-' }}
+                                </span>
                             </td>
                             <td class="px-5 py-4 whitespace-nowrap text-slate-600">
                                 {{ $item->kategori ?? '-' }}
@@ -133,7 +139,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-5 py-12 text-center text-sm text-slate-400">
+                            <td colspan="9" class="px-5 py-12 text-center text-sm text-slate-400">
                                 Belum ada data barang
                             </td>
                         </tr>
@@ -230,7 +236,26 @@
                 </div>
 
                 {{-- Form --}}
-                <form action="{{ route('barang.store') }}" method="POST" class="p-6">
+                <form action="{{ route('barang.store') }}" method="POST" class="p-6"
+                      x-data="{
+                          satuans: {{ json_encode($satuans->values()) }},
+                          selectedSatuan: '{{ old('satuan', 'pcs') }}',
+                          showNewSatuan: false,
+                          newSatuan: '',
+                          addSatuan() {
+                              const val = this.newSatuan.trim();
+                              if (!val) return;
+                              const exists = this.satuans.find(s => s.toLowerCase() === val.toLowerCase());
+                              if (exists) {
+                                  this.selectedSatuan = exists;
+                              } else {
+                                  this.satuans.push(val);
+                                  this.selectedSatuan = val;
+                              }
+                              this.newSatuan = '';
+                              this.showNewSatuan = false;
+                          }
+                      }">
                     @csrf
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -267,6 +292,52 @@
                                    value="{{ old('kategori', 'Sembako') }}"
                                    class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
                             @error('kategori')
+                                <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label for="create_satuan" class="block text-xs font-medium text-slate-500">Satuan</label>
+                                <button type="button"
+                                        @click="showNewSatuan = !showNewSatuan"
+                                        class="text-xs font-semibold text-blue-600 hover:text-blue-800 transition"
+                                        x-text="showNewSatuan ? 'Pilih dari daftar' : '+ Satuan baru'">
+                                </button>
+                            </div>
+
+                            <template x-if="!showNewSatuan">
+                                <select id="create_satuan"
+                                        name="satuan"
+                                        x-model="selectedSatuan"
+                                        @change="if (selectedSatuan === '__new__') { showNewSatuan = true; selectedSatuan = satuans[0] || 'pcs'; }"
+                                        required
+                                        class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                                    <template x-for="sat in satuans" :key="sat">
+                                        <option :value="sat" x-text="sat"></option>
+                                    </template>
+                                    <option value="__new__">+ Tambah satuan baru...</option>
+                                </select>
+                            </template>
+
+                            <template x-if="showNewSatuan">
+                                <div class="flex items-center gap-2">
+                                    <input type="text"
+                                           name="satuan"
+                                           x-model="newSatuan"
+                                           @keydown.enter.prevent="addSatuan()"
+                                           placeholder="Contoh: renteng, slop..."
+                                           required
+                                           class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                                    <button type="button"
+                                            @click="addSatuan()"
+                                            class="px-3.5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition shrink-0">
+                                        Tambah
+                                    </button>
+                                </div>
+                            </template>
+
+                            @error('satuan')
                                 <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
                             @enderror
                         </div>

@@ -38,10 +38,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/konversi-barang', [KonversiBarangController::class, 'index'])->name('konversi-barang.index');
     Route::post('/konversi-barang', [KonversiBarangController::class, 'store'])->name('konversi-barang.store');
 
-    // ✅ Stok Keluar (Penjualan) - Hanya Kasir
-    Route::middleware(['role:kasir'])->group(function () {
-        Route::resource('/stok-keluar', StockOutController::class);
-    });
+    // ✅ Stok Keluar (Penjualan) - Admin & Kasir
+    Route::patch('/stok-keluar/{invoice}/cancel', [StockOutController::class, 'cancel'])->name('stok-keluar.cancel');
+    Route::resource('/stok-keluar', StockOutController::class);
 
     // ✅ Laporan
     Route::prefix('/laporan')->group(function () {

@@ -49,10 +49,17 @@ class BarangController extends Controller
                 ->pluck('kategori')
             : collect();
 
+        $defaultSatuans = collect(['pcs', 'dus', 'karton', 'pak', 'botol', 'kotak', 'kg', 'karung', 'bungkus', 'liter']);
+        $dbSatuans = Barang::whereNotNull('satuan')
+            ->where('satuan', '!=', '')
+            ->distinct()
+            ->pluck('satuan');
+        $satuans = $defaultSatuans->merge($dbSatuans)->unique(fn ($s) => strtolower($s))->values();
+
         $nextNumber = (Barang::max('id') ?? 0) + 1;
         $nextKode = 'BRG-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
 
-        return view('barang.index', compact('data', 'kategoris', 'nextKode'));
+        return view('barang.index', compact('data', 'kategoris', 'satuans', 'nextKode'));
     }
 
     /**
@@ -76,18 +83,19 @@ class BarangController extends Controller
             'nama_barang' => 'required|string|max:255',
             'kategori' => 'nullable|string|max:100',
             'stok' => 'nullable|integer|min:0',
-            'satuan' => 'nullable|string|max:50',
+            'satuan' => 'required|string|max:50',
             'stok_minimum' => 'required|integer|min:0',
             'harga_beli' => 'nullable|numeric|min:0',
             'harga_jual' => 'required|numeric|min:0',
         ], [
             'nama_barang.required' => 'Nama barang wajib diisi.',
+            'satuan.required' => 'Satuan wajib dipilih.',
             'stok_minimum.required' => 'Stok minimum wajib diisi.',
             'harga_jual.required' => 'Harga jual wajib diisi.',
         ]);
 
         $validated['stok'] = $validated['stok'] ?? 0;
-        $validated['satuan'] = $validated['satuan'] ?? 'pcs';
+        $validated['satuan'] = trim($validated['satuan']);
         $validated['harga_beli'] = $validated['harga_beli'] ?? 0;
         $validated['row_status'] = 1;
 

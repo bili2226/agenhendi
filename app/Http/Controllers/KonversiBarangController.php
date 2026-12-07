@@ -22,7 +22,11 @@ class KonversiBarangController extends Controller
         $todayCount = KonversiBarang::whereDate('created_at', today())->count() + 1;
         $nextNomor = 'KONV-' . now()->format('ymd') . '-' . str_pad($todayCount, 3, '0', STR_PAD_LEFT);
 
-        return view('konversi-barang.index', compact('barangs', 'konversis', 'nextNomor'));
+        $defaultSatuans = collect(['Pcs', 'Bungkus', 'Botol', 'Kg', 'Liter', 'Gram', 'Pak', 'Kotak', 'Dus', 'Karton']);
+        $dbSatuans = $barangs->pluck('satuan')->filter()->map(fn ($s) => ucfirst(strtolower($s)));
+        $satuans = $defaultSatuans->merge($dbSatuans)->unique(fn ($s) => strtolower($s))->values();
+
+        return view('konversi-barang.index', compact('barangs', 'konversis', 'nextNomor', 'satuans'));
     }
 
     public function store(Request $request)
@@ -36,14 +40,30 @@ class KonversiBarangController extends Controller
             'margin_persen' => 'required|numeric|min:0',
             'harga_final' => 'required|numeric|min:0',
             'catatan' => 'nullable|string|max:500',
+            'create_new_target' => 'nullable|boolean',
         ]);
+
+        $barang = Barang::findOrFail($validated['barang_id']);
+
+        // Cari apakah barang dengan nama yang sama dan satuan hasil sudah ada di Data Barang
+        $targetBarang = Barang::active()
+            ->whereRaw('LOWER(nama_barang) = ?', [strtolower($barang->nama_barang)])
+            ->whereRaw('LOWER(satuan) = ?', [strtolower($validated['satuan_hasil'])])
+            ->first();
+
+        if (!$targetBarang && !$request->boolean('create_new_target')) {
+            return redirect()
+                ->back()
+                ->withErrors([
+                    'satuan_hasil' => "Barang \"{$barang->nama_barang}\" dengan satuan \"{$validated['satuan_hasil']}\" tidak ada di Data Barang.",
+                ])
+                ->withInput();
+        }
 
         $todayCount = KonversiBarang::whereDate('created_at', today())->count() + 1;
         $nomorKonversi = 'KONV-' . now()->format('ymd') . '-' . str_pad($todayCount, 3, '0', STR_PAD_LEFT);
 
-        DB::transaction(function () use ($validated, $nomorKonversi) {
-            $barang = Barang::findOrFail($validated['barang_id']);
-
+        DB::transaction(function () use ($validated, $barang, $targetBarang, $nomorKonversi) {
             $jumlahHasil = $validated['jumlah_asal'] * $validated['isi_per_kemasan'];
             $hargaBeliKemasan = (float) ($barang->harga_beli ?? 100000);
             $modalPerSatuan = $validated['isi_per_kemasan'] > 0
@@ -51,18 +71,39 @@ class KonversiBarangController extends Controller
                 : 0;
             $hargaRekomendasi = round($modalPerSatuan * (1 + ($validated['margin_persen'] / 100)), 0);
 
-            // Update stok hasil konversi & harga jual barang
-            $barang->increment('stok', $jumlahHasil);
-            $barang->update([
-                'harga_jual' => $validated['harga_final'],
-            ]);
+            // Kurangi stok barang asal (aman agar tidak minus)
+            $stokAsalBaru = max(0, $barang->stok - $validated['jumlah_asal']);
+            $barang->update(['stok' => $stokAsalBaru]);
+
+            // Tambah stok pada barang tujuan (atau buat data barang baru jika belum ada)
+            if ($targetBarang) {
+                $targetBarang->increment('stok', $jumlahHasil);
+                $targetBarang->update([
+                    'harga_jual' => $validated['harga_final'],
+                ]);
+            } else {
+                $nextNumber = (Barang::max('id') ?? 0) + 1;
+                $nextKode = 'BRG-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+
+                Barang::create([
+                    'kode_barang' => $nextKode,
+                    'nama_barang' => $barang->nama_barang,
+                    'kategori' => $barang->kategori,
+                    'satuan' => $validated['satuan_hasil'],
+                    'stok' => $jumlahHasil,
+                    'stok_minimum' => $barang->stok_minimum ?? 5,
+                    'harga_beli' => $modalPerSatuan,
+                    'harga_jual' => $validated['harga_final'],
+                    'row_status' => 1,
+                ]);
+            }
 
             KonversiBarang::create([
                 'nomor_konversi' => $nomorKonversi,
                 'tanggal_konversi' => now()->toDateString(),
                 'barang_id' => $barang->id,
                 'jumlah_asal' => $validated['jumlah_asal'],
-                'satuan_asal' => $validated['satuan_asal'],
+                'satuan_asal' => $barang->satuan ?? $validated['satuan_asal'],
                 'isi_per_kemasan' => $validated['isi_per_kemasan'],
                 'jumlah_hasil' => $jumlahHasil,
                 'satuan_hasil' => $validated['satuan_hasil'],
@@ -76,6 +117,10 @@ class KonversiBarangController extends Controller
             ]);
         });
 
-        return redirect()->route('konversi-barang.index')->with('success', 'Konversi barang berhasil disimpan (' . $nomorKonversi . ').');
+        $msg = $targetBarang
+            ? "Konversi barang berhasil disimpan ({$nomorKonversi}). Stok {$targetBarang->nama_barang} ({$targetBarang->satuan}) bertambah."
+            : "Konversi barang berhasil disimpan ({$nomorKonversi}) dan data barang baru dengan satuan {$validated['satuan_hasil']} telah ditambahkan.";
+
+        return redirect()->route('konversi-barang.index')->with('success', $msg);
     }
 }
