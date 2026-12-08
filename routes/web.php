@@ -9,6 +9,8 @@ use App\Http\Controllers\StockOutController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\KonversiBarangController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\StatusStokController;
+use App\Http\Controllers\RestockController;
 
 Route::get('/', function () {
     return redirect()->route('login');
@@ -37,6 +39,13 @@ Route::middleware(['auth'])->group(function () {
     // ✅ Konversi Barang
     Route::get('/konversi-barang', [KonversiBarangController::class, 'index'])->name('konversi-barang.index');
     Route::post('/konversi-barang', [KonversiBarangController::class, 'store'])->name('konversi-barang.store');
+
+    // ✅ Status Stok
+    Route::get('/status-stok', [StatusStokController::class, 'index'])->name('lokasi.index');
+
+    // ✅ Restock Gudang ke Toko
+    Route::get('/restock', [RestockController::class, 'index'])->name('restock.index');
+    Route::post('/restock/confirm', [RestockController::class, 'confirm'])->name('restock.confirm');
 
     // ✅ Stok Keluar (Penjualan) - Admin & Kasir
     Route::patch('/stok-keluar/{invoice}/cancel', [StockOutController::class, 'cancel'])->name('stok-keluar.cancel');

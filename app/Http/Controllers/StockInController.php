@@ -124,6 +124,8 @@ class StockInController extends Controller
                             'status_pembayaran' => $status,
                             'metode_pembayaran' => $metode,
                             'sisa' => $item['jumlah_masuk'],
+                            'stok_gudang' => $item['jumlah_masuk'],
+                            'stok_toko' => 0,
                             'tanggal_kedaluwarsa' => $item['tanggal_kedaluwarsa'] ?? null,
                             'nomor_lot' => $batch,
                             'keterangan' => $item['keterangan'] ?? null,

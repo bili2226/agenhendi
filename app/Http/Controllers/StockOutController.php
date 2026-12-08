@@ -163,6 +163,14 @@ class StockOutController extends Controller
                             if ($need <= 0) break;
                             $take = min($si->sisa, $need);
                             $si->decrement('sisa', $take);
+                            $takeToko = min($si->stok_toko ?? 0, $take);
+                            if ($takeToko > 0) {
+                                $si->decrement('stok_toko', $takeToko);
+                            }
+                            $remGudang = $take - $takeToko;
+                            if ($remGudang > 0 && ($si->stok_gudang ?? 0) > 0) {
+                                $si->decrement('stok_gudang', min($si->stok_gudang, $remGudang));
+                            }
                             $need -= $take;
                         }
                     } else {

@@ -25,6 +25,9 @@ class StockIn extends Model
         'tanggal_kedaluwarsa',
         'nomor_lot',
         'sisa',
+        'stok_gudang',
+        'stok_toko',
+        'is_retur',
         'supplier_id',
     ];
 
