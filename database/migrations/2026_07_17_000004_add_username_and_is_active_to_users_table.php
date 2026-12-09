@@ -13,6 +13,9 @@ return new class extends Migration
             if (!Schema::hasColumn('users', 'username')) {
                 $table->string('username')->nullable()->after('name');
             }
+            if (!Schema::hasColumn('users', 'role')) {
+                $table->string('role')->default('kasir')->after('password');
+            }
             if (!Schema::hasColumn('users', 'is_active')) {
                 $table->boolean('is_active')->default(true)->after('role');
             }
