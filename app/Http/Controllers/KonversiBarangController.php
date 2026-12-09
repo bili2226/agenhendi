@@ -14,7 +14,14 @@ class KonversiBarangController extends Controller
 {
     public function index()
     {
-        $barangs = Barang::active()->orderBy('nama_barang')->get();
+        $barangs = Barang::active()->orderBy('nama_barang')->get()->map(function ($b) {
+            $b->stok_gudang = (int) StockIn::where('barang_id', $b->id)
+                ->where(function ($q) {
+                    $q->where('is_retur', false)->orWhereNull('is_retur');
+                })
+                ->sum('stok_gudang');
+            return $b;
+        });
 
         $konversis = KonversiBarang::with(['barang', 'user'])
             ->orderByDesc('created_at')
@@ -46,6 +53,23 @@ class KonversiBarangController extends Controller
         ]);
 
         $barang = Barang::findOrFail($validated['barang_id']);
+
+        $availableGudang = (int) StockIn::where('barang_id', $barang->id)
+            ->where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->sum('stok_gudang');
+
+        $maxConvert = min($availableGudang, (int) $barang->stok);
+
+        if ((int) $validated['jumlah_asal'] > $maxConvert) {
+            $msg = "Jumlah konversi ({$validated['jumlah_asal']} {$validated['satuan_asal']}) melebihi stok yang tersedia ({$maxConvert} {$validated['satuan_asal']}).";
+            return redirect()
+                ->back()
+                ->with('error', $msg)
+                ->withErrors(['jumlah_asal' => $msg])
+                ->withInput();
+        }
 
         // Cari apakah barang dengan nama yang sama dan satuan hasil sudah ada di Data Barang
         $targetBarang = Barang::active()

@@ -629,44 +629,49 @@ class ReportController extends Controller
         $lokasi = $validated['lokasi'];
         $qty = (int) $validated['jumlah_retur'];
 
-        DB::transaction(function () use ($stockIn, $validated, $lokasi, $qty) {
-            $si = StockIn::lockForUpdate()->findOrFail($stockIn->id);
-            $available = $lokasi === 'Gudang' ? (int) $si->stok_gudang : (int) $si->stok_toko;
+        try {
+            DB::transaction(function () use ($stockIn, $validated, $lokasi, $qty) {
+                $si = StockIn::lockForUpdate()->findOrFail($stockIn->id);
+                $available = $lokasi === 'Gudang' ? (int) $si->stok_gudang : (int) $si->stok_toko;
 
-            if ($qty > $available) {
-                throw new \RuntimeException("Jumlah retur melebihi stok {$lokasi} ({$available}).");
-            }
+                if ($qty > $available) {
+                    throw new \RuntimeException("Jumlah retur ({$qty}) melebihi stok {$lokasi} yang tersedia ({$available}).");
+                }
 
-            if ($lokasi === 'Gudang') {
-                $si->decrement('stok_gudang', $qty);
-            } else {
-                $si->decrement('stok_toko', $qty);
-            }
-            $si->decrement('sisa', min((int) $si->sisa, $qty));
+                if ($lokasi === 'Gudang') {
+                    $si->decrement('stok_gudang', $qty);
+                } else {
+                    $si->decrement('stok_toko', $qty);
+                }
+                $si->decrement('sisa', min((int) $si->sisa, $qty));
 
-            $si->update([
-                'is_retur' => true,
-                'supplier_id' => $validated['supplier_id'],
-                'keterangan' => "RETUR|{$qty}|{$lokasi}",
-            ]);
-            Barang::syncStok($si->barang_id);
+                $si->update([
+                    'is_retur' => true,
+                    'supplier_id' => $validated['supplier_id'],
+                    'keterangan' => "RETUR|{$qty}|{$lokasi}",
+                ]);
+                Barang::syncStok($si->barang_id);
 
-            StockHistory::record([
-                'barang_id' => $si->barang_id,
-                'stock_in_id' => $si->id,
-                'sumber' => 'retur',
-                'lokasi' => strtolower($lokasi),
-                'tipe' => 'keluar',
-                'jumlah_perubahan' => -$qty,
-                'stok_sebelum' => $available,
-                'stok_sesudah' => $available - $qty,
-                'referensi' => $si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT)),
-                'keterangan' => "Retur barang kedaluwarsa dari {$lokasi} ({$qty})",
-            ]);
-        });
+                StockHistory::record([
+                    'barang_id' => $si->barang_id,
+                    'stock_in_id' => $si->id,
+                    'sumber' => 'retur',
+                    'lokasi' => strtolower($lokasi),
+                    'tipe' => 'keluar',
+                    'jumlah_perubahan' => -$qty,
+                    'stok_sebelum' => $available,
+                    'stok_sesudah' => $available - $qty,
+                    'referensi' => $si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT)),
+                    'keterangan' => "Retur barang kedaluwarsa dari {$lokasi} ({$qty})",
+                ]);
+            });
 
-        return redirect()->route('laporan.kedaluwarsa')
-            ->with('success', 'Batch berhasil diajukan untuk Retur Pemasok.');
+            return redirect()->route('laporan.kedaluwarsa')
+                ->with('success', 'Batch berhasil diajukan untuk Retur Pemasok.');
+        } catch (\Throwable $e) {
+            return redirect()->route('laporan.kedaluwarsa')
+                ->with('error', $e->getMessage());
+        }
     }
 
     public function konfirmasiRetur(Request $request, StockIn $stockIn)

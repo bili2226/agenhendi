@@ -15,6 +15,7 @@
         'nama' => $b->nama_barang,
         'satuan' => ucfirst(strtolower($b->satuan ?? 'Pcs')),
         'stok' => (int) ($b->stok ?? 0),
+        'stok_gudang' => (int) ($b->stok_gudang ?? 0),
         'harga_beli' => (float) ($b->harga_beli ?? 100000),
     ])->values()) }},
     barangId: '{{ $firstBarangId }}',
@@ -186,8 +187,14 @@
                 </div>
 
                 <div class="mt-4 rounded-xl bg-slate-50 border border-slate-200/70 px-4 py-3 text-xs text-slate-600">
-                    Stok tersedia: <span class="font-bold text-slate-900" x-text="currentBarang.stok + ' ' + satuanAsal"></span>.
+                    Stok tersedia di gudang: <span class="font-bold text-slate-900" x-text="(currentBarang.stok_gudang ?? currentBarang.stok) + ' ' + satuanAsal"></span>.
                     Setelah diproses, stok asal berkurang <span class="font-semibold" x-text="jumlahAsal + ' ' + satuanAsal"></span>.
+                </div>
+
+                {{-- Peringatan jika jumlah melebihi stok gudang --}}
+                <div x-show="Number(jumlahAsal) > Number(currentBarang.stok_gudang ?? currentBarang.stok)" x-cloak
+                     class="mt-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-semibold text-red-700">
+                    Peringatan: Jumlah kemasan yang dikonversi (<span x-text="jumlahAsal + ' ' + satuanAsal"></span>) melebihi stok gudang yang tersedia (<span x-text="(currentBarang.stok_gudang ?? currentBarang.stok) + ' ' + satuanAsal"></span>)!
                 </div>
 
                 {{-- Status Ketersediaan Barang + Satuan Hasil di Data Barang --}}

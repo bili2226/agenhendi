@@ -154,13 +154,11 @@
 
                 <div>
                     <label for="satuan" class="block text-xs font-medium text-slate-500 mb-1.5">Satuan</label>
-                    <select id="satuan"
-                            x-model="satuan"
-                            class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
-                        @foreach ($satuans as $sat)
-                            <option value="{{ $sat }}">{{ $sat }}</option>
-                        @endforeach
-                    </select>
+                    <input type="text"
+                           id="satuan"
+                           x-model="satuan"
+                           readonly
+                           class="w-full px-3.5 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-not-allowed focus:outline-none">
                 </div>
 
                 <div>
