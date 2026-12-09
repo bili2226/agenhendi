@@ -85,4 +85,15 @@ class Barang extends Model
           ->whereBetween('tanggal_kedaluwarsa', [$today, $limit]);
     });
 }
+
+    public static function syncStok(int $barangId): void
+    {
+        $total = (int) StockIn::where('barang_id', $barangId)
+            ->where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->sum('sisa');
+
+        self::where('id', $barangId)->update(['stok' => $total]);
+    }
 }

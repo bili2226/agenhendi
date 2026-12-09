@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Barang;
 use App\Models\StockHistory;
 use App\Models\StockIn;
 use Illuminate\Http\Request;
@@ -76,6 +77,7 @@ class StokOpnameController extends Controller
                         'stok_toko' => $newToko,
                         'sisa' => $newGudang + $newToko,
                     ]);
+                    Barang::syncStok($stockIn->barang_id);
                     $adjustedCount++;
 
                     $catatan = $row['catatan'] ?? null;

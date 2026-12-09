@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Barang;
 use App\Models\KonversiBarang;
+use App\Models\StockHistory;
+use App\Models\StockIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -71,13 +73,44 @@ class KonversiBarangController extends Controller
                 : 0;
             $hargaRekomendasi = round($modalPerSatuan * (1 + ($validated['margin_persen'] / 100)), 0);
 
-            // Kurangi stok barang asal (aman agar tidak minus)
-            $stokAsalBaru = max(0, $barang->stok - $validated['jumlah_asal']);
-            $barang->update(['stok' => $stokAsalBaru]);
+            // Kurangi stok_gudang & sisa pada batch StockIn barang asal (FEFO)
+            $needAsal = (int) $validated['jumlah_asal'];
+            $sourceBatches = StockIn::where('barang_id', $barang->id)
+                ->where(function ($q) {
+                    $q->where('is_retur', false)->orWhereNull('is_retur');
+                })
+                ->where('stok_gudang', '>', 0)
+                ->orderByRaw('ISNULL(tanggal_kedaluwarsa), tanggal_kedaluwarsa ASC, created_at ASC')
+                ->lockForUpdate()
+                ->get();
+
+            $sourceExp = $sourceBatches->first()?->tanggal_kedaluwarsa;
+            $sourceSupplierId = $sourceBatches->first()?->supplier_id;
+
+            foreach ($sourceBatches as $sb) {
+                if ($needAsal <= 0) break;
+                $take = min((int) $sb->stok_gudang, $needAsal);
+                $beforeG = (int) $sb->stok_gudang;
+                $sb->decrement('stok_gudang', $take);
+                $sb->decrement('sisa', min((int) $sb->sisa, $take));
+                $needAsal -= $take;
+
+                StockHistory::record([
+                    'barang_id' => $barang->id,
+                    'stock_in_id' => $sb->id,
+                    'sumber' => 'konversi',
+                    'lokasi' => 'gudang',
+                    'tipe' => 'keluar',
+                    'jumlah_perubahan' => -$take,
+                    'stok_sebelum' => $beforeG,
+                    'stok_sesudah' => $beforeG - $take,
+                    'referensi' => $nomorKonversi,
+                    'keterangan' => "Konversi keluar ({$take} {$validated['satuan_asal']})",
+                ]);
+            }
 
             // Tambah stok pada barang tujuan (atau buat data barang baru jika belum ada)
             if ($targetBarang) {
-                $targetBarang->increment('stok', $jumlahHasil);
                 $targetBarang->update([
                     'harga_jual' => $validated['harga_final'],
                 ]);
@@ -85,7 +118,7 @@ class KonversiBarangController extends Controller
                 $nextNumber = (Barang::max('id') ?? 0) + 1;
                 $nextKode = 'BRG-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
 
-                Barang::create([
+                $targetBarang = Barang::create([
                     'kode_barang' => $nextKode,
                     'nama_barang' => $barang->nama_barang,
                     'kategori' => $barang->kategori,
@@ -97,6 +130,43 @@ class KonversiBarangController extends Controller
                     'row_status' => 1,
                 ]);
             }
+
+            // Buat batch StockIn untuk barang hasil konversi di Gudang agar muncul di Restock & Status Stok
+            $newBatch = StockIn::create([
+                'invoice_number' => $nomorKonversi,
+                'barang_id' => $targetBarang->id,
+                'supplier_id' => $sourceSupplierId,
+                'jumlah_masuk' => $jumlahHasil,
+                'satuan' => $validated['satuan_hasil'],
+                'harga_satuan' => $modalPerSatuan,
+                'subtotal' => $modalPerSatuan * $jumlahHasil,
+                'status_pembayaran' => 'lunas',
+                'metode_pembayaran' => 'konversi',
+                'sisa' => $jumlahHasil,
+                'stok_gudang' => $jumlahHasil,
+                'stok_toko' => 0,
+                'tanggal_kedaluwarsa' => $sourceExp,
+                'nomor_lot' => $nomorKonversi,
+                'keterangan' => "Hasil konversi dari {$barang->nama_barang} ({$validated['jumlah_asal']} {$validated['satuan_asal']})",
+                'user_id' => Auth::id(),
+                'is_retur' => false,
+            ]);
+
+            StockHistory::record([
+                'barang_id' => $targetBarang->id,
+                'stock_in_id' => $newBatch->id,
+                'sumber' => 'konversi',
+                'lokasi' => 'gudang',
+                'tipe' => 'masuk',
+                'jumlah_perubahan' => $jumlahHasil,
+                'stok_sebelum' => 0,
+                'stok_sesudah' => $jumlahHasil,
+                'referensi' => $nomorKonversi,
+                'keterangan' => "Hasil konversi masuk ke Gudang ({$jumlahHasil} {$validated['satuan_hasil']})",
+            ]);
+
+            Barang::syncStok($barang->id);
+            Barang::syncStok($targetBarang->id);
 
             KonversiBarang::create([
                 'nomor_konversi' => $nomorKonversi,

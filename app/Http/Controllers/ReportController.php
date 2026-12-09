@@ -649,6 +649,7 @@ class ReportController extends Controller
                 'supplier_id' => $validated['supplier_id'],
                 'keterangan' => "RETUR|{$qty}|{$lokasi}",
             ]);
+            Barang::syncStok($si->barang_id);
 
             StockHistory::record([
                 'barang_id' => $si->barang_id,
@@ -720,6 +721,7 @@ class ReportController extends Controller
                 'referensi' => $validated['kode_batch_pengganti'],
                 'keterangan' => "Barang pengganti retur masuk ke Gudang ({$qty} {$si->satuan})",
             ]);
+            Barang::syncStok($newBatch->barang_id);
         });
 
         return redirect()->route('laporan.kedaluwarsa')
