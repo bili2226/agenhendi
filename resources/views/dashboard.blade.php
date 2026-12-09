@@ -16,10 +16,40 @@
 
     @include('dashboard.partials.stat-cards')
 
+    {{-- Filter Waktu Global untuk Semua Grafik --}}
+    <form method="GET" action="{{ route('dashboard') }}"
+          class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-sm">
+        <div>
+            <p class="text-xs font-bold text-slate-800">Filter Periode Grafik</p>
+            <p class="text-[11px] text-slate-400">Berlaku untuk seluruh grafik & diagram di bawah.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <input type="month" name="bulan_dari"
+                   value="{{ request('bulan_dari', $startDate->format('Y-m')) }}"
+                   class="rounded-xl border-slate-200 text-xs text-slate-700 focus:border-blue-500 focus:ring-blue-500">
+            <span class="text-xs text-slate-400">s/d</span>
+            <input type="month" name="bulan_sampai"
+                   value="{{ request('bulan_sampai', $endDate->format('Y-m')) }}"
+                   class="rounded-xl border-slate-200 text-xs text-slate-700 focus:border-blue-500 focus:ring-blue-500">
+            <button type="submit"
+                    class="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition">
+                Terapkan
+            </button>
+            @if (request()->filled('bulan_dari') || request()->filled('bulan_sampai'))
+                <a href="{{ route('dashboard') }}"
+                   class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                    Reset
+                </a>
+            @endif
+        </div>
+    </form>
+
     <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
         @include('dashboard.partials.sales-chart')
         @include('dashboard.partials.stock-alerts')
     </div>
+
+    @include('dashboard.partials.analytics-charts')
 
     <div class="mt-5">
         @include('dashboard.partials.recent-sales')

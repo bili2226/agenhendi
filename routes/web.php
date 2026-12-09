@@ -13,6 +13,7 @@ use App\Http\Controllers\StatusStokController;
 use App\Http\Controllers\RestockController;
 use App\Http\Controllers\StokOpnameController;
 use App\Http\Controllers\RiwayatStokController;
+use App\Http\Controllers\ProfileController;
 
 Route::get('/', function () {
     return redirect()->route('login');
@@ -56,6 +57,10 @@ Route::middleware(['auth'])->group(function () {
     // ✅ Riwayat Perubahan Stok
     Route::get('/riwayat-stok', [RiwayatStokController::class, 'index'])->name('riwayat-stok.index');
 
+    // ✅ Profil Akun
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+
     // ✅ Stok Keluar (Penjualan) - Admin & Kasir
     Route::patch('/stok-keluar/{invoice}/cancel', [StockOutController::class, 'cancel'])->name('stok-keluar.cancel');
     Route::resource('/stok-keluar', StockOutController::class);
@@ -70,6 +75,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/penjualan/export/excel', [ReportController::class, 'exportPenjualanExcel'])->name('laporan.penjualan.export-excel');
         Route::get('/penjualan/export/pdf', [ReportController::class, 'exportPenjualanPdf'])->name('laporan.penjualan.export-pdf');
         
+        Route::get('/kedaluwarsa', [ReportController::class, 'kedaluwarsa'])->name('laporan.kedaluwarsa');
+        Route::post('/kedaluwarsa/{stockIn}/retur', [ReportController::class, 'retur'])->name('laporan.kedaluwarsa.retur');
+        Route::post('/kedaluwarsa/{stockIn}/konfirmasi-retur', [ReportController::class, 'konfirmasiRetur'])->name('laporan.kedaluwarsa.konfirmasi-retur');
+
         Route::get('/detail-stok/{barangId}', [ReportController::class, 'detailStok'])->name('laporan.detail-stok');
     });
 

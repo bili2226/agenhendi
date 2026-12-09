@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Barang;
+use App\Models\StockHistory;
 use App\Models\StockIn;
 use App\Models\StockOut;
 use App\Models\Supplier;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use Illuminate\Http\Response;
 use League\Csv\Writer;
@@ -331,6 +334,16 @@ class ReportController extends Controller
             ];
         })->values();
 
+        $perPage = 10;
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $transactions = new LengthAwarePaginator(
+            $transactions->forPage($page, $perPage)->values(),
+            $transactions->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
         // Filter options
         $barangs = \App\Models\Barang::active()->orderBy('nama_barang')->get(['id', 'nama_barang']);
         $categories = \App\Models\Barang::active()->whereNotNull('kategori')->distinct()->pluck('kategori');
@@ -354,24 +367,52 @@ class ReportController extends Controller
         ));
     }
 
-    /**
-     * Export Laporan Penjualan to Excel
-     */
-    public function exportPenjualanExcel(Request $request)
+    private function filteredPenjualanQuery(Request $request)
     {
-        $query = StockOut::query();
+        $query = StockOut::with(['barang', 'user'])
+            ->where(function ($q) {
+                $q->where('status_pembayaran', '!=', 'dibatalkan')
+                  ->orWhereNull('status_pembayaran');
+            });
 
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where('invoice_number', 'like', "%{$search}%");
+        }
         if ($request->filled('tanggal_dari')) {
             $query->whereDate('created_at', '>=', $request->tanggal_dari);
         }
         if ($request->filled('tanggal_sampai')) {
             $query->whereDate('created_at', '<=', $request->tanggal_sampai);
         }
+        if ($request->filled('barang_id')) {
+            $query->where('barang_id', $request->barang_id);
+        }
+        if ($request->filled('kategori')) {
+            $kategori = $request->kategori;
+            $query->whereHas('barang', fn ($q) => $q->where('kategori', $kategori));
+        }
+        if ($request->filled('metode_pembayaran')) {
+            $query->where('metode_pembayaran', $request->metode_pembayaran);
+        }
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
         if ($request->filled('status')) {
             $query->where('status_pembayaran', $request->status);
         }
 
-        $stockOuts = $query->orderBy('created_at', 'desc')->get();
+        return $query;
+    }
+
+    /**
+     * Export Laporan Penjualan to Excel
+     */
+    public function exportPenjualanExcel(Request $request)
+    {
+        $stockOuts = $this->filteredPenjualanQuery($request)
+            ->orderBy('created_at', 'desc')
+            ->get();
 
         $csv = Writer::createFromPath(tempnam(sys_get_temp_dir(), 'penjualan_'), 'w+');
         $csv->insertOne(['Tanggal', 'Produk', 'Supplier', 'Qty', 'Harga/Unit', 'Total', 'Status Pembayaran']);
@@ -452,5 +493,236 @@ class ReportController extends Controller
             'stockIns' => $stockIns,
             'stockOuts' => $stockOuts,
         ]);
+    }
+
+    /**
+     * Laporan Kedaluwarsa
+     */
+    public function kedaluwarsa(Request $request): View
+    {
+        $search = trim((string) $request->query('search', ''));
+        $lokasiFilter = $request->query('lokasi', '');
+        $periodeFilter = $request->query('periode', '');
+
+        $today = now()->startOfDay();
+        $threshold = now()->addDays(90)->endOfDay();
+
+        $batches = StockIn::with(['barang', 'supplier'])
+            ->where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->whereHas('barang', fn ($q) => $q->where('row_status', 1))
+            ->orderByRaw('ISNULL(tanggal_kedaluwarsa), tanggal_kedaluwarsa ASC, created_at ASC')
+            ->get();
+
+        $rows = collect();
+
+        foreach ($batches as $si) {
+            $expDate = $si->tanggal_kedaluwarsa;
+            if ($expDate && $expDate->lt($today)) {
+                $status = 'sudah';
+                $statusLabel = 'Sudah kedaluwarsa';
+            } elseif ($expDate && $expDate->lte($threshold)) {
+                $status = 'mendekati';
+                $statusLabel = 'Mendekati kedaluwarsa';
+            } else {
+                $status = 'aman';
+                $statusLabel = 'Masih aman';
+            }
+
+            $base = [
+                'id' => $si->id,
+                'nama_barang' => $si->barang?->nama_barang ?? '-',
+                'kode_barang' => $si->barang?->kode_barang ?? '-',
+                'satuan' => $si->satuan ?: ($si->barang?->satuan ?? 'Pcs'),
+                'supplier_id' => $si->supplier_id,
+                'kode_batch' => $si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT)),
+                'tanggal_kedaluwarsa' => $expDate ? $expDate->translatedFormat('d M Y') : '-',
+                'status' => $status,
+                'status_label' => $statusLabel,
+            ];
+
+            if ((int) $si->stok_gudang > 0) {
+                $rows->push(array_merge($base, [
+                    'lokasi' => 'Gudang',
+                    'stok' => (int) $si->stok_gudang,
+                ]));
+            }
+            if ((int) $si->stok_toko > 0) {
+                $rows->push(array_merge($base, [
+                    'lokasi' => 'Toko',
+                    'stok' => (int) $si->stok_toko,
+                ]));
+            }
+        }
+
+        $countMendekati = $rows->where('status', 'mendekati')->count();
+        $countSudah = $rows->where('status', 'sudah')->count();
+        $countAman = $rows->where('status', 'aman')->count();
+
+        $filteredRows = $rows->filter(function ($r) use ($search, $lokasiFilter, $periodeFilter) {
+            if ($lokasiFilter !== '' && $r['lokasi'] !== $lokasiFilter) {
+                return false;
+            }
+            if ($periodeFilter !== '' && $r['status'] !== $periodeFilter) {
+                return false;
+            }
+            if ($search !== '') {
+                $q = strtolower($search);
+                return str_contains(strtolower($r['nama_barang']), $q)
+                    || str_contains(strtolower($r['kode_barang']), $q)
+                    || str_contains(strtolower($r['kode_batch']), $q);
+            }
+            return true;
+        })->values();
+
+        $perPage = 10;
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $filteredRows = new LengthAwarePaginator(
+            $filteredRows->forPage($page, $perPage)->values(),
+            $filteredRows->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        $returs = StockIn::with(['barang', 'supplier'])
+            ->where('is_retur', true)
+            ->where(function ($q) {
+                $q->whereNull('keterangan')
+                  ->orWhere('keterangan', 'not like', 'RETUR_SELESAI|%');
+            })
+            ->orderBy('updated_at', 'desc')
+            ->get()
+            ->map(function ($r) {
+                $parts = explode('|', (string) $r->keterangan);
+                $r->retur_qty = (isset($parts[0]) && $parts[0] === 'RETUR' && isset($parts[1])) ? (int) $parts[1] : (int) $r->sisa;
+                return $r;
+            });
+
+        $suppliers = Supplier::orderBy('nama_supplier')->get(['id', 'nama_supplier']);
+        $rplCount = StockIn::where('nomor_lot', 'like', 'RPL-%')->count();
+        $nextRplCode = 'RPL-' . str_pad($rplCount + 1, 3, '0', STR_PAD_LEFT);
+
+        return view('laporan.kedaluwarsa', compact(
+            'filteredRows',
+            'countMendekati',
+            'countSudah',
+            'countAman',
+            'returs',
+            'suppliers',
+            'nextRplCode',
+            'search',
+            'lokasiFilter',
+            'periodeFilter'
+        ));
+    }
+
+    public function retur(Request $request, StockIn $stockIn)
+    {
+        $validated = $request->validate([
+            'supplier_id' => 'required|exists:suppliers,id',
+            'lokasi' => 'required|in:Gudang,Toko',
+            'jumlah_retur' => 'required|integer|min:1',
+        ]);
+
+        $lokasi = $validated['lokasi'];
+        $qty = (int) $validated['jumlah_retur'];
+
+        DB::transaction(function () use ($stockIn, $validated, $lokasi, $qty) {
+            $si = StockIn::lockForUpdate()->findOrFail($stockIn->id);
+            $available = $lokasi === 'Gudang' ? (int) $si->stok_gudang : (int) $si->stok_toko;
+
+            if ($qty > $available) {
+                throw new \RuntimeException("Jumlah retur melebihi stok {$lokasi} ({$available}).");
+            }
+
+            if ($lokasi === 'Gudang') {
+                $si->decrement('stok_gudang', $qty);
+            } else {
+                $si->decrement('stok_toko', $qty);
+            }
+            $si->decrement('sisa', min((int) $si->sisa, $qty));
+
+            $si->update([
+                'is_retur' => true,
+                'supplier_id' => $validated['supplier_id'],
+                'keterangan' => "RETUR|{$qty}|{$lokasi}",
+            ]);
+
+            StockHistory::record([
+                'barang_id' => $si->barang_id,
+                'stock_in_id' => $si->id,
+                'sumber' => 'retur',
+                'lokasi' => strtolower($lokasi),
+                'tipe' => 'keluar',
+                'jumlah_perubahan' => -$qty,
+                'stok_sebelum' => $available,
+                'stok_sesudah' => $available - $qty,
+                'referensi' => $si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT)),
+                'keterangan' => "Retur barang kedaluwarsa dari {$lokasi} ({$qty})",
+            ]);
+        });
+
+        return redirect()->route('laporan.kedaluwarsa')
+            ->with('success', 'Batch berhasil diajukan untuk Retur Pemasok.');
+    }
+
+    public function konfirmasiRetur(Request $request, StockIn $stockIn)
+    {
+        $validated = $request->validate([
+            'kode_batch_pengganti' => 'required|string|max:100',
+            'tanggal_kedaluwarsa_pengganti' => 'required|date',
+        ]);
+
+        DB::transaction(function () use ($stockIn, $validated) {
+            $si = StockIn::lockForUpdate()->findOrFail($stockIn->id);
+            $parts = explode('|', (string) $si->keterangan);
+            $qty = (isset($parts[0]) && $parts[0] === 'RETUR' && isset($parts[1])) ? (int) $parts[1] : max(1, (int) $si->sisa);
+            $lokasi = $parts[2] ?? 'Gudang';
+
+            // Tandai retur selesai (is_retur tetap true agar di Status Stok tampil "Berhasil Retur")
+            $si->update([
+                'is_retur' => true,
+                'keterangan' => "RETUR_SELESAI|{$qty}|{$lokasi}",
+            ]);
+
+            // Tambahkan barang pengganti ke Gudang sebagai batch baru
+            $newBatch = StockIn::create([
+                'invoice_number' => 'RPL-' . now()->format('YmdHis') . '-' . $si->id,
+                'barang_id' => $si->barang_id,
+                'supplier_id' => $si->supplier_id,
+                'jumlah_masuk' => $qty,
+                'satuan' => $si->satuan,
+                'harga_satuan' => $si->harga_satuan ?? 0,
+                'subtotal' => ($si->harga_satuan ?? 0) * $qty,
+                'status_pembayaran' => 'lunas',
+                'metode_pembayaran' => 'retur',
+                'sisa' => $qty,
+                'stok_gudang' => $qty,
+                'stok_toko' => 0,
+                'tanggal_kedaluwarsa' => $validated['tanggal_kedaluwarsa_pengganti'],
+                'nomor_lot' => $validated['kode_batch_pengganti'],
+                'keterangan' => 'Barang pengganti retur dari batch ' . ($si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT))),
+                'user_id' => Auth::id(),
+                'is_retur' => false,
+            ]);
+
+            StockHistory::record([
+                'barang_id' => $newBatch->barang_id,
+                'stock_in_id' => $newBatch->id,
+                'sumber' => 'retur_pengganti',
+                'lokasi' => 'gudang',
+                'tipe' => 'masuk',
+                'jumlah_perubahan' => $qty,
+                'stok_sebelum' => 0,
+                'stok_sesudah' => $qty,
+                'referensi' => $validated['kode_batch_pengganti'],
+                'keterangan' => "Barang pengganti retur masuk ke Gudang ({$qty} {$si->satuan})",
+            ]);
+        });
+
+        return redirect()->route('laporan.kedaluwarsa')
+            ->with('success', 'Barang pengganti berhasil dikonfirmasi dan ditambahkan ke Gudang.');
     }
 }

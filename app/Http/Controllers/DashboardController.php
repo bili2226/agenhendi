@@ -39,45 +39,104 @@ class DashboardController extends Controller
             ? \App\Models\StockIn::count()
             : 0;
 
-        // ===== Grafik: penjualan 7 hari terakhir (hari kosong diisi 0) =====
-        $today     = Carbon::today();
-        $start     = $today->copy()->subDays(6);
-        $prevStart = $start->copy()->subDays(7);
+        // ===== Filter Range Bulan & Tahun Global (default 12 bulan terakhir) =====
+        $endDate = $request->filled('bulan_sampai')
+            ? Carbon::createFromFormat('Y-m', $request->bulan_sampai)->endOfMonth()
+            : Carbon::today()->endOfMonth();
+        $startDate = $request->filled('bulan_dari')
+            ? Carbon::createFromFormat('Y-m', $request->bulan_dari)->startOfMonth()
+            : $endDate->copy()->subMonths(11)->startOfMonth();
 
-        $rows = StockOut::select(
-                DB::raw('DATE(created_at) as date'),
-                DB::raw('SUM(total_harga) as revenue')
+        if ($startDate->gt($endDate)) {
+            $startDate = $endDate->copy()->subMonths(11)->startOfMonth();
+        }
+
+        // ===== Grafik: Tren Penjualan & Pembelian per Bulan sesuai range tanggal =====
+        $months = collect();
+        $cursor = $startDate->copy()->startOfMonth();
+        $endMonth = $endDate->copy()->startOfMonth();
+        while ($cursor->lte($endMonth)) {
+            $months->push($cursor->copy());
+            $cursor->addMonth();
+        }
+
+        $salesByMonth = StockOut::select(
+                DB::raw("DATE_FORMAT(created_at, '%Y-%m') as ym"),
+                DB::raw('SUM(total_harga) as total')
             )
-            ->whereBetween('created_at', [$start->copy()->startOfDay(), $today->copy()->endOfDay()])
-            ->groupBy('date')
-            ->pluck('revenue', 'date');
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->groupBy('ym')
+            ->pluck('total', 'ym');
 
-        $penjualanHarian = collect(range(0, 6))->map(function ($i) use ($start, $rows) {
-            $d = $start->copy()->addDays($i)->toDateString();
+        $purchasesByMonth = \App\Models\StockIn::select(
+                DB::raw("DATE_FORMAT(created_at, '%Y-%m') as ym"),
+                DB::raw('SUM(subtotal) as total')
+            )
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->groupBy('ym')
+            ->pluck('total', 'ym');
 
+        $trenBulanan = $months->map(function ($m) use ($salesByMonth, $purchasesByMonth) {
+            $ym = $m->format('Y-m');
             return [
-                'date'    => $d,
-                'revenue' => (float) ($rows[$d] ?? 0),
+                'label' => $m->translatedFormat('M Y'),
+                'penjualan' => (float) ($salesByMonth[$ym] ?? 0),
+                'pembelian' => (float) ($purchasesByMonth[$ym] ?? 0),
             ];
-        });
+        })->values();
 
-        // Badge persen: 7 hari terakhir vs 7 hari sebelumnya
-        $totalMingguIni  = $penjualanHarian->sum('revenue');
-        $totalMingguLalu = StockOut::whereBetween('created_at', [
-                $prevStart->copy()->startOfDay(),
-                $start->copy()->subDay()->endOfDay(),
-            ])->sum('total_harga');
+        // ===== Diagram: Penjualan per Kategori =====
+        $penjualanKategori = StockOut::with('barang')
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->get()
+            ->groupBy(fn ($r) => $r->barang?->kategori ?? 'Lainnya')
+            ->map(fn ($rows, $kat) => [
+                'kategori' => $kat,
+                'total' => (float) $rows->sum('total_harga'),
+            ])
+            ->sortByDesc('total')
+            ->values();
 
-        $persenPenjualan = $totalMingguLalu > 0
-            ? (($totalMingguIni - $totalMingguLalu) / $totalMingguLalu) * 100
-            : null;
+        // ===== Diagram: Produk Terlaris (Top 5) =====
+        $produkTerlaris = StockOut::with('barang')
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->get()
+            ->groupBy('barang_id')
+            ->map(function ($rows) {
+                $first = $rows->first();
+                return [
+                    'nama' => $first->barang?->nama_barang ?? $first->product_name_snapshot ?? 'Produk',
+                    'qty' => (int) $rows->sum('jumlah_terjual'),
+                ];
+            })
+            ->sortByDesc('qty')
+            ->take(5)
+            ->values();
+
+        // ===== Diagram: Perbandingan Stok Gudang vs Toko (Top 6 Barang) =====
+        $stokLokasi = \App\Models\StockIn::with('barang')
+            ->where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->get()
+            ->groupBy('barang_id')
+            ->map(function ($rows) {
+                $nama = $rows->first()->barang?->nama_barang ?? 'Barang';
+                return [
+                    'nama' => $nama,
+                    'gudang' => (int) $rows->sum('stok_gudang'),
+                    'toko' => (int) $rows->sum('stok_toko'),
+                ];
+            })
+            ->sortByDesc(fn ($r) => $r['gudang'] + $r['toko'])
+            ->take(6)
+            ->values();
 
         // ===== Tabel transaksi penjualan terbaru =====
-        // Tiap baris stock_outs dianggap 1 transaksi.
         $transaksiTerbaru = StockOut::latest()->take(5)->get()->map(fn ($t) => [
-            'no'     => $t->no_transaksi ?? 'TRX-' . $t->id,   // SESUAIKAN kalau ada kolom nomor transaksi
+            'no'     => $t->invoice_number ?? 'TRX-' . $t->id,
             'waktu'  => $t->created_at->format('H:i'),
-            'kasir'  => $t->user->name ?? '-',                  // SESUAIKAN: relasi kasir di model StockOut
+            'kasir'  => $t->user->name ?? '-',
             'item'   => $t->jumlah_terjual ?? 1,
             'total'  => $t->total_harga ?? 0,
             'status' => 'Selesai',
@@ -86,8 +145,10 @@ class DashboardController extends Controller
         // ===== Auto-refresh grafik via fetch =====
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
-                'penjualanHarian' => $penjualanHarian,
-                'persenPenjualan' => $persenPenjualan,
+                'trenBulanan' => $trenBulanan,
+                'penjualanKategori' => $penjualanKategori,
+                'produkTerlaris' => $produkTerlaris,
+                'stokLokasi' => $stokLokasi,
             ]);
         }
 
@@ -98,9 +159,13 @@ class DashboardController extends Controller
             'totalStok',
             'totalTransaksiPenjualan',
             'totalTransaksiPembelian',
-            'penjualanHarian',
-            'persenPenjualan',
-            'transaksiTerbaru'
+            'transaksiTerbaru',
+            'trenBulanan',
+            'penjualanKategori',
+            'produkTerlaris',
+            'stokLokasi',
+            'startDate',
+            'endDate'
         ));
     }
 }

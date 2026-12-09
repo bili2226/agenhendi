@@ -42,7 +42,7 @@
     </div>
 
     {{-- Menu --}}
-    <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+    <nav id="sidebar-nav" class="flex-1 overflow-y-auto scroll-smooth px-3 py-4 space-y-4">
         @foreach ($menu as $group)
             @php $items = collect($group['items'])->filter(fn ($i) => in_array($role, $i[4])); @endphp
             @continue($items->isEmpty())
@@ -76,3 +76,24 @@
         <p class="text-[11px] text-blue-500">{{ $role === 'admin' ? 'Akses penuh sistem' : 'Akses kasir' }}</p>
     </div>
 </aside>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const nav = document.getElementById('sidebar-nav');
+    if (!nav) return;
+
+    const saved = sessionStorage.getItem('sidebar_scroll_top');
+    if (saved !== null) {
+        nav.scrollTop = parseInt(saved, 10) || 0;
+    } else {
+        const activeItem = nav.querySelector('a.bg-blue-600');
+        if (activeItem) {
+            activeItem.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+    }
+
+    nav.addEventListener('scroll', () => {
+        sessionStorage.setItem('sidebar_scroll_top', nav.scrollTop);
+    }, { passive: true });
+});
+</script>

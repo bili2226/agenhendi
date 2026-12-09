@@ -44,7 +44,7 @@
         <div class="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
             <div>
                 <h2 class="text-base font-bold text-slate-900">Daftar Batch Stok</h2>
-                <p class="text-xs text-slate-500 mt-0.5">Menampilkan {{ $batches->count() }} batch aktif.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Menampilkan {{ $batches->total() }} batch aktif.</p>
             </div>
             <button type="submit"
                     class="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition">
@@ -146,7 +146,12 @@
         </div>
 
         @if ($batches->isNotEmpty())
-            <div class="flex justify-end border-t border-slate-100 px-5 py-4 bg-slate-50/40">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 bg-slate-50/40">
+                <div>
+                    @if ($batches->hasPages())
+                        {{ $batches->links() }}
+                    @endif
+                </div>
                 <button type="submit"
                         class="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition">
                     Simpan Stok Opname

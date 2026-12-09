@@ -207,7 +207,7 @@
          }">
         <div class="border-b border-slate-100 px-5 py-4">
             <h2 class="text-base font-bold text-slate-900">Tabel Laporan Penjualan</h2>
-            <p class="text-xs text-slate-500 mt-0.5">{{ $transactions->count() }} baris transaksi ditampilkan</p>
+            <p class="text-xs text-slate-500 mt-0.5">{{ $transactions->total() }} baris transaksi ditampilkan</p>
         </div>
 
         <div class="overflow-x-auto">
@@ -257,6 +257,12 @@
                 </tbody>
             </table>
         </div>
+
+        @if ($transactions->hasPages())
+            <div class="border-t border-slate-100 px-5 py-3">
+                {{ $transactions->links() }}
+            </div>
+        @endif
 
         {{-- Modal Detail Transaksi --}}
         <div x-show="detailModal" x-cloak

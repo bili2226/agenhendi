@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\StockHistory;
 use App\Models\StockIn;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 class StokOpnameController extends Controller
@@ -34,6 +35,16 @@ class StokOpnameController extends Controller
                 return str_contains($kode, $q) || str_contains($nama, $q) || str_contains($batch, $q);
             })
             ->values();
+
+        $perPage = 10;
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $batches = new LengthAwarePaginator(
+            $batches->forPage($page, $perPage)->values(),
+            $batches->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
 
         return view('stok-opname.index', compact('batches', 'search'));
     }
