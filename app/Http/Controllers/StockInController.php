@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Barang;
+use App\Models\StockHistory;
 use App\Models\StockIn;
 use App\Models\Supplier;
 use Illuminate\Http\Request;
@@ -113,7 +114,7 @@ class StockInController extends Controller
                         $supplierId = $item['supplier_id'] ?? $validated['supplier_id'];
                         $batch = $item['nomor_lot'] ?? ('BT-' . str_pad((StockIn::max('id') ?? 0) + 1, 3, '0', STR_PAD_LEFT));
 
-                        StockIn::create([
+                        $createdStockIn = StockIn::create([
                             'invoice_number' => $invoiceNumber,
                             'barang_id' => $item['barang_id'],
                             'supplier_id' => $supplierId,
@@ -130,6 +131,19 @@ class StockInController extends Controller
                             'nomor_lot' => $batch,
                             'keterangan' => $item['keterangan'] ?? null,
                             'user_id' => Auth::id(),
+                        ]);
+
+                        StockHistory::record([
+                            'barang_id' => $item['barang_id'],
+                            'stock_in_id' => $createdStockIn->id,
+                            'sumber' => 'pembelian',
+                            'lokasi' => 'gudang',
+                            'tipe' => 'masuk',
+                            'jumlah_perubahan' => (int) $item['jumlah_masuk'],
+                            'stok_sebelum' => 0,
+                            'stok_sesudah' => (int) $item['jumlah_masuk'],
+                            'referensi' => $invoiceNumber,
+                            'keterangan' => "Pembelian masuk ({$item['jumlah_masuk']} {$satuan})",
                         ]);
                     }
                 });

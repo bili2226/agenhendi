@@ -215,35 +215,143 @@ class ReportController extends Controller
      */
     public function penjualan(Request $request): View
     {
-        $query = StockOut::query();
+        $query = StockOut::with(['barang', 'user'])
+            ->where(function ($q) {
+                $q->where('status_pembayaran', '!=', 'dibatalkan')
+                  ->orWhereNull('status_pembayaran');
+            });
 
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where('invoice_number', 'like', "%{$search}%");
+        }
         if ($request->filled('tanggal_dari')) {
             $query->whereDate('created_at', '>=', $request->tanggal_dari);
         }
         if ($request->filled('tanggal_sampai')) {
             $query->whereDate('created_at', '<=', $request->tanggal_sampai);
         }
-        if ($request->filled('status')) {
-            $query->where('status_pembayaran', $request->status);
+        if ($request->filled('barang_id')) {
+            $query->where('barang_id', $request->barang_id);
         }
-        $stockOuts = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
+        if ($request->filled('kategori')) {
+            $kategori = $request->kategori;
+            $query->whereHas('barang', fn ($q) => $q->where('kategori', $kategori));
+        }
+        if ($request->filled('metode_pembayaran')) {
+            $query->where('metode_pembayaran', $request->metode_pembayaran);
+        }
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
 
-        $totalQuery = clone $query;
-        $totalStockOuts = $totalQuery->get();
+        $allRows = $query->orderBy('created_at', 'desc')->get();
 
-        $totalQty = $totalStockOuts->sum('jumlah_terjual');
-        $totalRevenue = $totalStockOuts->sum('total_harga');
-        $totalLunas = $totalStockOuts->where('status_pembayaran', 'lunas')->sum('total_harga');
-        $totalBelum = $totalStockOuts->where('status_pembayaran', 'belum_lunas')->sum('total_harga');
+        // KPI
+        $totalRevenue = (float) $allRows->sum('total_harga');
+        $totalQty = (int) $allRows->sum('jumlah_terjual');
+        $groupedInvoices = $allRows->groupBy('invoice_number');
+        $totalTransactions = $groupedInvoices->count();
+        $avgTransaction = $totalTransactions > 0 ? ($totalRevenue / $totalTransactions) : 0;
 
-        return view('laporan.penjualan', [
-            'stockOuts' => $stockOuts,
-            'totalQty' => $totalQty,
-            'totalRevenue' => $totalRevenue,
-            'totalLunas' => $totalLunas,
-            'totalBelum' => $totalBelum,
-            'filters' => $request->only(['tanggal_dari', 'tanggal_sampai', 'status']),
-        ]);
+        // Tren Penjualan berdasarkan Tanggal
+        $trendData = $allRows->groupBy(fn ($r) => $r->created_at->format('Y-m-d'))
+            ->sortKeys()
+            ->map(function ($rows, $date) {
+                return [
+                    'label' => \Carbon\Carbon::parse($date)->translatedFormat('d M'),
+                    'total' => (float) $rows->sum('total_harga'),
+                ];
+            })
+            ->values();
+
+        // Produk Terlaris
+        $topProducts = $allRows->groupBy('barang_id')
+            ->map(function ($rows) {
+                $first = $rows->first();
+                return [
+                    'nama' => $first->barang?->nama_barang ?? $first->product_name_snapshot ?? 'Produk',
+                    'qty' => (int) $rows->sum('jumlah_terjual'),
+                ];
+            })
+            ->sortByDesc('qty')
+            ->take(5)
+            ->values();
+
+        // Penjualan per Kategori
+        $salesByCategory = $allRows->groupBy(fn ($r) => $r->barang?->kategori ?? 'Lainnya')
+            ->map(fn ($rows, $cat) => [
+                'kategori' => $cat,
+                'total' => (float) $rows->sum('total_harga'),
+            ])
+            ->sortByDesc('total')
+            ->values();
+
+        // Metode Pembayaran (jumlah transaksi per metode)
+        $paymentMethods = $groupedInvoices->map(function ($rows) {
+            return $rows->first()->metode_pembayaran ?: 'Tunai';
+        })->countBy()->map(fn ($count, $method) => [
+            'metode' => ucfirst($method),
+            'count' => $count,
+        ])->values();
+
+        // Tabel Laporan Penjualan per transaksi
+        $transactions = $groupedInvoices->map(function ($rows, $invoice) {
+            $first = $rows->first();
+            $items = $rows->map(function ($r) {
+                $qty = (int) $r->jumlah_terjual;
+                $subtotal = (float) $r->total_harga;
+                $diskon = (float) ($r->diskon ?? 0);
+                $harga = $qty > 0 ? (($subtotal + $diskon) / $qty) : (float) ($r->barang?->harga_jual ?? 0);
+
+                return [
+                    'kode_barang' => $r->barang?->kode_barang ?? '-',
+                    'nama_barang' => $r->barang?->nama_barang ?? $r->product_name_snapshot ?? '-',
+                    'kategori' => $r->barang?->kategori ?? '-',
+                    'jumlah' => $qty,
+                    'satuan' => $r->satuan ?: ($r->barang?->satuan ?? 'Pcs'),
+                    'harga' => $harga,
+                    'diskon' => $diskon,
+                    'subtotal' => $subtotal,
+                ];
+            })->values();
+
+            return [
+                'invoice_number' => $invoice ?: ('TRX-' . $first->id),
+                'tanggal' => $first->created_at->translatedFormat('d M Y, H:i'),
+                'tanggal_only' => $first->created_at->translatedFormat('d M Y'),
+                'waktu_only' => $first->created_at->format('H:i'),
+                'kasir' => $first->user?->name ?? '-',
+                'pelanggan' => $first->nama_pelanggan ?? $first->customer_name ?? 'Umum',
+                'metode' => ucfirst($first->metode_pembayaran ?: 'Tunai'),
+                'total_item' => (int) $rows->sum('jumlah_terjual'),
+                'total_harga' => (float) $rows->sum('total_harga'),
+                'status' => $first->status_pembayaran ?: 'lunas',
+                'items' => $items,
+            ];
+        })->values();
+
+        // Filter options
+        $barangs = \App\Models\Barang::active()->orderBy('nama_barang')->get(['id', 'nama_barang']);
+        $categories = \App\Models\Barang::active()->whereNotNull('kategori')->distinct()->pluck('kategori');
+        $methods = StockOut::whereNotNull('metode_pembayaran')->distinct()->pluck('metode_pembayaran');
+        $kasirs = \App\Models\User::orderBy('name')->get(['id', 'name']);
+
+        return view('laporan.penjualan', compact(
+            'totalRevenue',
+            'totalTransactions',
+            'totalQty',
+            'avgTransaction',
+            'trendData',
+            'topProducts',
+            'salesByCategory',
+            'paymentMethods',
+            'transactions',
+            'barangs',
+            'categories',
+            'methods',
+            'kasirs'
+        ));
     }
 
     /**

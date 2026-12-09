@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Barang;
 use App\Models\StockIn;
+use App\Models\StockHistory;
 use App\Models\StockOut;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -165,11 +166,38 @@ class StockOutController extends Controller
                             $si->decrement('sisa', $take);
                             $takeToko = min($si->stok_toko ?? 0, $take);
                             if ($takeToko > 0) {
+                                $beforeToko = (int) $si->stok_toko;
                                 $si->decrement('stok_toko', $takeToko);
+                                StockHistory::record([
+                                    'barang_id' => $si->barang_id,
+                                    'stock_in_id' => $si->id,
+                                    'sumber' => 'penjualan',
+                                    'lokasi' => 'toko',
+                                    'tipe' => 'keluar',
+                                    'jumlah_perubahan' => -$takeToko,
+                                    'stok_sebelum' => $beforeToko,
+                                    'stok_sesudah' => $beforeToko - $takeToko,
+                                    'referensi' => $invoiceNumber,
+                                    'keterangan' => "Penjualan dari Toko ({$takeToko} {$si->satuan})",
+                                ]);
                             }
                             $remGudang = $take - $takeToko;
                             if ($remGudang > 0 && ($si->stok_gudang ?? 0) > 0) {
-                                $si->decrement('stok_gudang', min($si->stok_gudang, $remGudang));
+                                $takeGudang = min($si->stok_gudang, $remGudang);
+                                $beforeGudang = (int) $si->stok_gudang;
+                                $si->decrement('stok_gudang', $takeGudang);
+                                StockHistory::record([
+                                    'barang_id' => $si->barang_id,
+                                    'stock_in_id' => $si->id,
+                                    'sumber' => 'penjualan',
+                                    'lokasi' => 'gudang',
+                                    'tipe' => 'keluar',
+                                    'jumlah_perubahan' => -$takeGudang,
+                                    'stok_sebelum' => $beforeGudang,
+                                    'stok_sesudah' => $beforeGudang - $takeGudang,
+                                    'referensi' => $invoiceNumber,
+                                    'keterangan' => "Penjualan dari Gudang ({$takeGudang} {$si->satuan})",
+                                ]);
                             }
                             $need -= $take;
                         }

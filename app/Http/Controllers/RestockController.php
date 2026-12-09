@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Barang;
+use App\Models\StockHistory;
 use App\Models\StockIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -94,9 +95,23 @@ class RestockController extends Controller
                         );
                     }
 
+                    $beforeGudang = (int) $stockIn->stok_gudang;
                     $stockIn->decrement('stok_gudang', $qty);
                     $stockIn->increment('stok_toko', $qty);
                     $totalMoved += $qty;
+
+                    StockHistory::record([
+                        'barang_id' => $stockIn->barang_id,
+                        'stock_in_id' => $stockIn->id,
+                        'sumber' => 'restock',
+                        'lokasi' => 'gudang_ke_toko',
+                        'tipe' => 'pindah',
+                        'jumlah_perubahan' => $qty,
+                        'stok_sebelum' => $beforeGudang,
+                        'stok_sesudah' => $beforeGudang - $qty,
+                        'referensi' => $stockIn->nomor_lot ?: ('BT-' . str_pad($stockIn->id, 3, '0', STR_PAD_LEFT)),
+                        'keterangan' => "Restock dari Gudang ke Toko ({$qty} {$validated['satuan']})",
+                    ]);
                 }
 
                 if ($totalMoved <= 0) {
