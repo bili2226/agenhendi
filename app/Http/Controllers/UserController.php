@@ -35,7 +35,7 @@ class UserController extends Controller
             'username' => 'required|string|max:100|unique:users,username',
             'email' => 'nullable|email|max:255|unique:users,email',
             'role' => 'required|in:admin,kasir',
-            'password' => 'required|string|min:6',
+            'password' => ['required', 'string', 'min:8', 'regex:/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{8,}$/'],
         ]);
 
         User::create([
@@ -57,7 +57,7 @@ class UserController extends Controller
             'username' => ['required', 'string', 'max:100', Rule::unique('users', 'username')->ignore($user->id)],
             'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'role' => 'required|in:admin,kasir',
-            'password' => 'nullable|string|min:6',
+            'password' => ['nullable', 'string', 'min:8', 'regex:/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{8,}$/'],
         ]);
 
         $data = [

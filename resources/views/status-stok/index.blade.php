@@ -5,9 +5,15 @@
 @section('content')
 <div>
     {{-- Header --}}
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Status Stok</h1>
-        <p class="text-sm text-slate-500 mt-1">Pantau kondisi persediaan yang selalu mengikuti pembelian, konversi, dan penjualan.</p>
+    <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Status Stok</h1>
+            <p class="text-sm text-slate-500 mt-1">Pantau kondisi persediaan yang selalu mengikuti pembelian, konversi, dan penjualan.</p>
+        </div>
+        <a href="{{ route('laporan.stok') }}"
+           class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition">
+            Lihat Laporan Stok
+        </a>
     </div>
 
     {{-- 3 Summary Cards --}}

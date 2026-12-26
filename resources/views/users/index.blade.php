@@ -184,8 +184,10 @@
 
                         <div class="sm:col-span-2">
                             <label for="create_password" class="block text-xs font-medium text-slate-500 mb-1.5">Password</label>
-                            <input type="password" id="create_password" name="password" required minlength="6"
-                                   class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                            <input type="password" id="create_password" name="password" required minlength="8"
+                                   placeholder="Minimal 8 karakter (huruf & angka)"
+                                   class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                            <p class="mt-1 text-[11px] text-slate-400">Minimal 8 karakter, kombinasi huruf dan angka saja.</p>
                         </div>
                     </div>
 
@@ -254,8 +256,9 @@
 
                         <div class="sm:col-span-2">
                             <label for="edit_password" class="block text-xs font-medium text-slate-500 mb-1.5">Password Baru (opsional)</label>
-                            <input type="password" id="edit_password" name="password" minlength="6" placeholder="Kosongkan jika tidak diubah"
-                                   class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                            <input type="password" id="edit_password" name="password" minlength="8" placeholder="Kosongkan jika tidak diubah"
+                                   class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                            <p class="mt-1 text-[11px] text-slate-400">Minimal 8 karakter, kombinasi huruf dan angka saja.</p>
                         </div>
                     </div>
 

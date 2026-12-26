@@ -23,6 +23,7 @@
             ['Riwayat Perubahan Stok', 'clock', 'riwayat-stok.index', 'riwayat-stok.*', ['admin']],
         ]],
         ['label' => 'Laporan', 'items' => [
+            ['Laporan Stok', 'clipboard', 'laporan.stok', 'laporan.stok', ['admin']],
             ['Laporan Penjualan', 'chart', 'laporan.penjualan', 'laporan.penjualan', $both],
             ['Laporan Kedaluwarsa', 'alert', 'laporan.kedaluwarsa', 'laporan.kedaluwarsa', ['admin']],
         ]],

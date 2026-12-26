@@ -63,58 +63,102 @@ class ReportController extends Controller
      */
     public function stok(Request $request): View
     {
-        // $query = Barang::active()->with('suppliers');
+        $search = trim((string) $request->query('search', ''));
+        $kategoriFilter = $request->query('kategori', '');
+        $statusFilter = $request->query('status', '');
 
-        $firstExpiredDate = DB::table('stock_ins')
-            ->select([
-                'barang_id',
-                DB::raw('MIN(tanggal_kedaluwarsa) AS first_exp_date'),
-            ])
-            ->whereNotNull('tanggal_kedaluwarsa')
-            ->where('jumlah_masuk', '>', 0)
+        $barangs = Barang::active()->orderBy('nama_barang')->get();
+        $activeBatches = StockIn::where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->orderByRaw('ISNULL(tanggal_kedaluwarsa), tanggal_kedaluwarsa ASC, created_at ASC')
+            ->get()
             ->groupBy('barang_id');
 
-            $query = Barang::query()
-            ->with('suppliers')
-            ->where('barangs.row_status', 1)    
-            ->leftJoinSub(
-                $firstExpiredDate,
-                'first_expired_stock',
-                function ($join) {
-                    $join->on(
-                        'barangs.id',
-                        '=',
-                        'first_expired_stock.barang_id'
-                    );
-                }
-            )
-            ->select([
-                'barangs.*',
-                'first_expired_stock.first_exp_date',
-            ]);
-        
-        $query = $this->applyBarangFilters($query, $request);
+        $rows = $barangs->map(function ($b) use ($activeBatches) {
+            $batches = $activeBatches->get($b->id, collect());
+            $gudang = (int) $batches->sum('stok_gudang');
+            $toko = (int) $batches->sum('stok_toko');
+            $total = $gudang + $toko;
+            $min = (int) ($b->stok_minimum ?? 5);
+            $nilai = $total * (float) ($b->harga_beli ?? 0);
 
-        $totalQuery = clone $query;
-        $allBarang = $totalQuery->get();
+            if ($total <= 0) {
+                $status = 'habis';
+                $statusLabel = 'Habis';
+            } elseif ($toko < $min || $total <= $min) {
+                $status = 'menipis';
+                $statusLabel = 'Menipis';
+            } else {
+                $status = 'aman';
+                $statusLabel = 'Aman';
+            }
 
-        $totalBarang = $allBarang->count();
-        $totalStok = $allBarang->sum('stok');
-        $totalLow = $allBarang->filter(function($item) {
-            return $item->stok <= $item->stok_minimum;
-        })->count();
+            return [
+                'id' => $b->id,
+                'kode_barang' => $b->kode_barang,
+                'nama_barang' => $b->nama_barang,
+                'kategori' => $b->kategori ?? '-',
+                'satuan' => $b->satuan ?? 'Pcs',
+                'stok_gudang' => $gudang,
+                'stok_toko' => $toko,
+                'total_stok' => $total,
+                'stok_minimum' => $min,
+                'nilai_stok' => $nilai,
+                'status' => $status,
+                'status_label' => $statusLabel,
+                'batches' => $batches->filter(fn ($si) => $si->sisa > 0)->map(fn ($si) => [
+                    'kode_batch' => $si->nomor_lot ?: ('BT-' . str_pad($si->id, 3, '0', STR_PAD_LEFT)),
+                    'kedaluwarsa' => $si->tanggal_kedaluwarsa ? $si->tanggal_kedaluwarsa->translatedFormat('d M Y') : '-',
+                    'gudang' => (int) $si->stok_gudang,
+                    'toko' => (int) $si->stok_toko,
+                ])->values(),
+            ];
+        });
 
-        $barang = $query->paginate(15)->withQueryString();
-        $suppliers = Supplier::all();
+        $totalJenis = $rows->count();
+        $totalStok = $rows->sum('total_stok');
+        $totalNilai = $rows->sum('nilai_stok');
+        $totalMenipis = $rows->whereIn('status', ['menipis', 'habis'])->count();
 
-        return view('laporan.stok', [
-            'barang' => $barang,
-            'totalBarang' => $totalBarang,
-            'totalStok' => $totalStok,
-            'totalLow' => $totalLow,
-            'suppliers' => $suppliers,
-            'filters' => $request->only(['supplier_id', 'status']),
-        ]);
+        $filtered = $rows->filter(function ($r) use ($search, $kategoriFilter, $statusFilter) {
+            if ($kategoriFilter !== '' && $r['kategori'] !== $kategoriFilter) {
+                return false;
+            }
+            if ($statusFilter !== '' && $r['status'] !== $statusFilter) {
+                return false;
+            }
+            if ($search !== '') {
+                $q = strtolower($search);
+                return str_contains(strtolower($r['kode_barang']), $q)
+                    || str_contains(strtolower($r['nama_barang']), $q);
+            }
+            return true;
+        })->values();
+
+        $perPage = 10;
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $items = new LengthAwarePaginator(
+            $filtered->forPage($page, $perPage)->values(),
+            $filtered->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        $categories = Barang::active()->whereNotNull('kategori')->distinct()->pluck('kategori');
+
+        return view('laporan.stok', compact(
+            'items',
+            'totalJenis',
+            'totalStok',
+            'totalNilai',
+            'totalMenipis',
+            'categories',
+            'search',
+            'kategoriFilter',
+            'statusFilter'
+        ));
     }
 
     /**
@@ -156,28 +200,61 @@ class ReportController extends Controller
 
         // Buat file CSV
         $csv = Writer::createFromPath(tempnam(sys_get_temp_dir(), 'stok_'), 'w+');
+        $csv->setOutputBOM(Writer::BOM_UTF8);
+        $csv->setDelimiter(';');
 
         // Tambahkan header
-        $csv->insertOne(['Nama Barang', 'Stok', 'Min', 'Harga Jual', 'Status', 'Exp. Date']);
+        $csv->insertOne([
+            'Kode Barang',
+            'Nama Barang',
+            'Kategori',
+            'Satuan',
+            'Stok Gudang',
+            'Stok Toko',
+            'Total Stok',
+            'Min. Stok Toko',
+            'Nilai Stok',
+            'Status',
+            'Exp. Date',
+        ]);
 
         // Tambahkan data
-        foreach ($barang as $item) {
-            $status = $item->stok <= $item->stok_minimum ? 'Stok Rendah' : 'Normal';
+        $activeBatches = StockIn::where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->get()
+            ->groupBy('barang_id');
 
-            // $firstBatch = $item->stockIns()->where('sisa', '>', 0)->orderBy('created_at')->first();
-            // $expDate = $firstBatch && $firstBatch->tanggal_kedaluwarsa
-            //     ? $firstBatch->tanggal_kedaluwarsa->format('d-m-Y')
-            //     : '-';
+        foreach ($barang as $item) {
+            $batches = $activeBatches->get($item->id, collect());
+            $gudang = (int) $batches->sum('stok_gudang');
+            $toko = (int) $batches->sum('stok_toko');
+            $total = $gudang + $toko;
+            $min = (int) ($item->stok_minimum ?? 5);
+            $nilai = $total * (float) ($item->harga_beli ?? 0);
+
+            if ($total <= 0) {
+                $status = 'Habis';
+            } elseif ($toko < $min || $total <= $min) {
+                $status = 'Menipis';
+            } else {
+                $status = 'Aman';
+            }
 
             $expDate = $item->first_exp_date
-            ? Carbon::parse($item->first_exp_date)->format('d-m-Y')
-            : '-';
+                ? Carbon::parse($item->first_exp_date)->format('d-m-Y')
+                : '-';
 
             $csv->insertOne([
+                $item->kode_barang,
                 $item->nama_barang,
-                $item->stok,
-                $item->stok_minimum,
-                $item->harga_jual,
+                $item->kategori ?? '-',
+                $item->satuan ?? 'Pcs',
+                $gudang,
+                $toko,
+                $total,
+                $min,
+                $nilai,
                 $status,
                 $expDate,
             ]);
@@ -197,14 +274,33 @@ class ReportController extends Controller
         $query = Barang::active()->with('suppliers');
         $query = $this->applyBarangFilters($query, $request);
 
-        $barang = $query->get();
+        $activeBatches = StockIn::where(function ($q) {
+                $q->where('is_retur', false)->orWhereNull('is_retur');
+            })
+            ->get()
+            ->groupBy('barang_id');
+
+        $barang = $query->get()->map(function ($item) use ($activeBatches) {
+            $batches = $activeBatches->get($item->id, collect());
+            $gudang = (int) $batches->sum('stok_gudang');
+            $toko = (int) $batches->sum('stok_toko');
+            $total = $gudang + $toko;
+            $min = (int) ($item->stok_minimum ?? 5);
+
+            $item->stok_gudang = $gudang;
+            $item->stok_toko = $toko;
+            $item->total_stok = $total;
+            $item->nilai_stok = $total * (float) ($item->harga_beli ?? 0);
+            $item->status_label = $total <= 0 ? 'Habis' : (($toko < $min || $total <= $min) ? 'Menipis' : 'Aman');
+            return $item;
+        });
 
         // Render HTML untuk PDF
         $html = view('laporan.stok-pdf', ['barang' => $barang])->render();
 
         $dompdf = new Dompdf();
         $dompdf->loadHtml($html);
-        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->setPaper('A4', 'landscape');
         $dompdf->render();
 
         return response($dompdf->output(), Response::HTTP_OK, [
@@ -415,6 +511,8 @@ class ReportController extends Controller
             ->get();
 
         $csv = Writer::createFromPath(tempnam(sys_get_temp_dir(), 'penjualan_'), 'w+');
+        $csv->setOutputBOM(Writer::BOM_UTF8);
+        $csv->setDelimiter(';');
         $csv->insertOne(['Tanggal', 'Produk', 'Supplier', 'Qty', 'Harga/Unit', 'Total', 'Status Pembayaran']);
 
         foreach ($stockOuts as $item) {

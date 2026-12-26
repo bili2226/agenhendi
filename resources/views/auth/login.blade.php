@@ -77,7 +77,7 @@
 
                 {{-- Username --}}
                 <div>
-                    <label for="email" class="block text-sm font-semibold text-slate-700">Username</label>
+                    <label for="email" class="block text-sm font-semibold text-slate-700">Email</label>
                     <input
                         id="email"
                         type="text"
@@ -126,6 +126,7 @@
                     @error('password')
                         <p class="mt-2 text-xs text-red-600">{{ $message }}</p>
                     @enderror
+                    <p class="mt-1.5 text-[11px] text-slate-400">Kata sandi minimal 8 karakter (kombinasi huruf dan angka).</p>
                 </div>
 
                 {{-- Tombol --}}
@@ -135,15 +136,6 @@
                     Masuk
                 </button>
             </form>
-
-            {{-- Info akun demo (hapus saat production) --}}
-            <div class="mt-6 rounded-xl bg-slate-50 px-4 py-3.5 text-xs text-slate-500">
-                <span class="font-bold text-slate-800">Akun demo:</span>
-                gunakan username <span class="font-semibold text-blue-600">admin</span>
-                atau <span class="font-semibold text-blue-600">kasir</span>.
-            </div>
-        </div>
-    </div>
 
 </body>
 </html>

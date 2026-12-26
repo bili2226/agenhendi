@@ -71,8 +71,9 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Kata Sandi Baru</label>
-                    <input type="password" name="password" placeholder="Minimal 6 karakter"
+                    <input type="password" name="password" minlength="8" placeholder="Minimal 8 karakter (huruf & angka)"
                            class="w-full rounded-xl border-slate-200 text-sm text-slate-800 focus:border-blue-500 focus:ring-blue-500">
+                    <p class="mt-1 text-[11px] text-slate-400">Minimal 8 karakter, kombinasi huruf dan angka saja.</p>
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Konfirmasi Kata Sandi</label>
