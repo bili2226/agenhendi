@@ -71,9 +71,8 @@
                             <td class="px-5 py-4 whitespace-nowrap">
                                 <div class="flex items-center gap-3.5">
                                     <a href="{{ route('pemasok.edit', $item->id) }}"
-                                       title="Edit"
-                                       class="text-blue-600 hover:text-blue-800 transition">
-                                        <x-icon name="edit" class="w-4 h-4" />
+                                       class="text-xs font-semibold text-blue-600 hover:text-blue-800 transition">
+                                        Edit
                                     </a>
 
                                     <form action="{{ route('pemasok.destroy', $item->id) }}"

@@ -102,9 +102,8 @@
                                 <div class="flex items-center gap-4">
                                     <button type="button"
                                             @click="openEdit({{ json_encode($editPayload) }})"
-                                            title="Edit"
-                                            class="text-blue-600 hover:text-blue-800 transition">
-                                        <x-icon name="edit" class="w-4 h-4" />
+                                            class="text-xs font-semibold text-blue-600 hover:text-blue-800 transition">
+                                        Edit
                                     </button>
 
                                     <form action="{{ route('users.toggle-status', $user->id) }}" method="POST" class="inline">
@@ -115,6 +114,18 @@
                                             {{ $isActive ? 'Nonaktifkan' : 'Aktifkan' }}
                                         </button>
                                     </form>
+
+                                    @if (Auth::id() !== $user->id)
+                                        <form action="{{ route('users.destroy', $user->id) }}" method="POST" class="inline"
+                                              onsubmit="return confirm('Apakah Anda yakin ingin menghapus pengguna ini?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    class="text-xs font-semibold text-red-600 hover:text-red-800 transition">
+                                                Hapus
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

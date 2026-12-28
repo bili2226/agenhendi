@@ -13,7 +13,9 @@ return new class extends Migration
     {
         Schema::table('stock_outs', function (Blueprint $table) {
             $table->string('status_pembayaran')->default('pending')->change();
-            $table->string('payment_token')->nullable()->after('status_pembayaran');
+            if (!Schema::hasColumn('stock_outs', 'payment_token')) {
+                $table->string('payment_token')->nullable()->after('status_pembayaran');
+            }
         });
     }
 

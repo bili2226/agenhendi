@@ -22,10 +22,10 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $user = User::firstOrCreate(
-            ['email' => 'AgenHendi@gmail.com'],
+            ['email' => 'agenhendi@gmail.com'],
             [
                 'name' => 'Agen Hendi',
-                'password' => Hash::make('password'),
+                'password' => Hash::make('password123'),
                 'role' => 'admin',
             ]
         );
@@ -34,7 +34,7 @@ class DatabaseSeeder extends Seeder
             ['email' => 'kasir@gmail.com'],
             [
                 'name' => 'Kasir Hendi',
-                'password' => Hash::make('password'),
+                'password' => Hash::make('password123'),
                 'role' => 'kasir',
             ]
         );
@@ -57,18 +57,26 @@ class DatabaseSeeder extends Seeder
         // 3. Barang Seeder
         $barang1 = Barang::create([
             'supplier_id' => $supplier1->id,
+            'kode_barang' => 'BRG-001',
             'nama_barang' => 'Indomie Goreng (Kardus)',
+            'kategori' => 'Makanan',
+            'satuan' => 'Dus',
             'stok' => 50, // 60 masuk - 10 keluar
             'stok_minimum' => 10,
+            'harga_beli' => 95000,
             'harga_jual' => 110000,
             'row_status' => 1
         ]);
 
         $barang2 = Barang::create([
             'supplier_id' => $supplier2->id,
+            'kode_barang' => 'BRG-002',
             'nama_barang' => 'Beras Pandan Wangi 5Kg',
+            'kategori' => 'Sembako',
+            'satuan' => 'Karung',
             'stok' => 20, // 20 masuk - 0 keluar
             'stok_minimum' => 5,
+            'harga_beli' => 65000,
             'harga_jual' => 75000,
             'row_status' => 1
         ]);
@@ -76,22 +84,34 @@ class DatabaseSeeder extends Seeder
         // 4. StockIn Seeder
         StockIn::create([
             'barang_id' => $barang1->id,
+            'supplier_id' => $supplier1->id,
             'jumlah_masuk' => 60,
+            'satuan' => 'Dus',
+            'harga_satuan' => 95000,
+            'subtotal' => 60 * 95000,
             'keterangan' => 'Stok awal dari pabrik',
             'user_id' => $user->id,
             'tanggal_kedaluwarsa' => Carbon::now()->addMonths(6),
-            'nomor_lot' => 'LOT-001',
-            'sisa' => 50 // Sisa 50 karena sudah terjual 10
+            'nomor_lot' => 'BT-001',
+            'sisa' => 50, // Sisa 50 karena sudah terjual 10
+            'stok_gudang' => 40,
+            'stok_toko' => 10,
         ]);
 
         StockIn::create([
             'barang_id' => $barang2->id,
+            'supplier_id' => $supplier2->id,
             'jumlah_masuk' => 20,
+            'satuan' => 'Karung',
+            'harga_satuan' => 65000,
+            'subtotal' => 20 * 65000,
             'keterangan' => 'Restock bulanan',
             'user_id' => $user->id,
             'tanggal_kedaluwarsa' => Carbon::now()->addMonths(3),
-            'nomor_lot' => 'LOT-002',
-            'sisa' => 20
+            'nomor_lot' => 'BT-002',
+            'sisa' => 20,
+            'stok_gudang' => 15,
+            'stok_toko' => 5,
         ]);
 
         // 5. StockOut Seeder (Penjualan)

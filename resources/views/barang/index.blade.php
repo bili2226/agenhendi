@@ -118,9 +118,8 @@
                                     </button>
 
                                     <a href="{{ route('barang.edit', $item->id) }}"
-                                       title="Edit"
-                                       class="text-blue-600 hover:text-blue-800 transition">
-                                        <x-icon name="edit" class="w-4 h-4" />
+                                       class="text-xs font-semibold text-blue-600 hover:text-blue-800 transition">
+                                        Edit
                                     </a>
 
                                     <form action="{{ route('barang.destroy', $item) }}"

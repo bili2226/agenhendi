@@ -35,9 +35,14 @@ class SupplierController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'nama_supplier' => 'required',
-            'alamat' => 'required',
-            'no_hp' => 'required',
+            'nama_supplier' => 'required|string|max:255',
+            'alamat' => 'required|string|max:500',
+            'no_hp' => ['required', 'regex:/^[0-9]{10,15}$/'],
+        ], [
+            'nama_supplier.required' => 'Nama pemasok wajib diisi.',
+            'alamat.required' => 'Alamat wajib diisi.',
+            'no_hp.required' => 'Nomor HP wajib diisi.',
+            'no_hp.regex' => 'Nomor HP harus berupa angka saja (10-15 digit).',
         ]);
 
         // Supplier::create($request->all());
@@ -61,9 +66,14 @@ class SupplierController extends Controller
     public function update(Request $request, $id)
     {
         $request->validate([
-            'nama_supplier' => 'required',
-            'alamat' => 'required',
-            'no_hp' => 'required',
+            'nama_supplier' => 'required|string|max:255',
+            'alamat' => 'required|string|max:500',
+            'no_hp' => ['required', 'regex:/^[0-9]{10,15}$/'],
+        ], [
+            'nama_supplier.required' => 'Nama pemasok wajib diisi.',
+            'alamat.required' => 'Alamat wajib diisi.',
+            'no_hp.required' => 'Nomor HP wajib diisi.',
+            'no_hp.regex' => 'Nomor HP harus berupa angka saja (10-15 digit).',
         ]);
 
         Supplier::findOrFail($id)->update($request->all());

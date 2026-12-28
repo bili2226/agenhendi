@@ -93,4 +93,16 @@ class UserController extends Controller
 
         return redirect()->route('users.index')->with('success', "Akun {$user->name} berhasil {$statusText}.");
     }
+
+    public function destroy(User $user)
+    {
+        if (Auth::id() === $user->id) {
+            return redirect()->route('users.index')->withErrors(['message' => 'Tidak dapat menghapus akun yang sedang digunakan.']);
+        }
+
+        $name = $user->name;
+        $user->delete();
+
+        return redirect()->route('users.index')->with('success', "Pengguna {$name} berhasil dihapus.");
+    }
 }
